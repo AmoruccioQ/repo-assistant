@@ -16,15 +16,16 @@ from github_public import public_inventory, NoRedirect
 
 from source_review import local_file, public_file, review, MAX_FILES
 from review_ai import advise
+from intelligence import audit_dependencies, local_manifest, public_manifest, pull_review, markdown_insights
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 SKIP = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".cache"}
 DOC_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)")
 MAX_DOC_BYTES = 256 * 1024
 MAX_DOCS = 100
 
 
-def audit(root: Path) -> dict:
+def audit(root: Path, include_paths=False) -> dict:
     root = root.resolve()
     if not root.is_dir():
         raise ValueError("Repository directory does not exist.")
@@ -82,7 +83,7 @@ def audit(root: Path) -> dict:
         add("SCOPE-001", "low", "Audit coverage is limited", f"File cap reached: {truncated}; markdown files not scanned: {max(0, len(docs)-MAX_DOCS)+skipped}.")
     order = {"high": 0, "medium": 1, "low": 2}
     findings.sort(key=lambda x: (order[x["priority"]], x["code"], x["path"] or ""))
-    return {"version": VERSION, "repository": root.name, "source": "local", "files_count": len(files), "markdown_scanned": scanned, "findings": findings, "checks": checks, "readiness": readiness(checks), "plan": improvement_plan(checks)}
+    return {"version": VERSION, "repository": root.name, "source": "local", "files_count": len(files), "markdown_scanned": scanned, "findings": findings, "checks": checks, "readiness": readiness(checks), "plan": improvement_plan(checks), **({"_paths":files,"_truncated":truncated} if include_paths else {})}
 
 
 def local_ai(result: dict, model: str) -> str:
@@ -135,6 +136,8 @@ def markdown(result: dict) -> str:
             if reviewed["limit_reached"]:
                 lines.append("- Finding limit reached.")
             lines.append("")
+    if "dependencies" in result or "pull_request" in result:
+        lines += markdown_insights(result.get("dependencies"),result.get("pull_request"))
     if "ai_advice" in result:
         lines += ["## AI suggestions (unverified; review before acting)", "", result["ai_advice"], ""]
     return "\n".join(lines)
@@ -151,6 +154,8 @@ def main(argv=None):
     models.add_argument("--openai-model", help="Optional OpenAI model name; public source review only")
     parser.add_argument("--review-file", action="append", default=[], metavar="PATH", help="Review an explicit repository-relative text file (up to three)")
     parser.add_argument("--allow-cloud-review", action="store_true", help="Explicitly allow selected public source to be sent to OpenAI; API charges may apply")
+    parser.add_argument("--dependency-audit", action="store_true", help="Read root package.json and requirements.txt; inspect declared dependency hygiene")
+    parser.add_argument("--pull-request", type=int, metavar="NUMBER", help="Review changed-file metadata for a public GitHub pull request")
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args(argv)
     try:
@@ -158,8 +163,14 @@ def main(argv=None):
             raise ValueError("Select up to three distinct files.")
         if args.openai_model and (not args.github or not args.review_file or not args.allow_cloud_review):
             raise ValueError("OpenAI review requires --github, --review-file and --allow-cloud-review.")
+        if args.pull_request is not None and not args.github:raise ValueError("--pull-request requires --github.")
         inventory=public_inventory(args.github) if args.github else None
-        result = remote_result(inventory, VERSION) if inventory else audit(Path(args.repository))
+        result = remote_result(inventory, VERSION) if inventory else audit(Path(args.repository),include_paths=args.dependency_audit)
+        if args.dependency_audit:
+            result["dependencies"]=audit_dependencies(inventory["paths"] if inventory else result["_paths"],lambda path:public_manifest(inventory,path) if inventory else local_manifest(args.repository,path),inventory["truncated"] if inventory else result["_truncated"])
+        result.pop("_paths",None);result.pop("_truncated",None)
+        if args.pull_request is not None:
+            result["pull_request"]=pull_review(inventory["name"],args.pull_request)
         if args.review_file:
             files=[(path,public_file(inventory,path) if inventory else local_file(args.repository,path)) for path in args.review_file]
             result["source_reviews"]=[review(path,source) for path,source in files]

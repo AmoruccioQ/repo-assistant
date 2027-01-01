@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2027-01-01
+
+- Add opt-in direct dependency hygiene and public pull request changed-file review.
+- Add deep tracked-tree audit mode to the reusable Action and scheduled workflow.
+- Add selected Python AST risk observations and remediation-focused optional AI guidance.
+- Add bilingual dashboard panels and regression tests.
+
 ## 0.5.0 — 2027-01-01
 
 - Add immutable first-parent commit comparison in the bilingual dashboard.

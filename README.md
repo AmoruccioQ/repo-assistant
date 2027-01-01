@@ -2,9 +2,24 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.5.0. Contributions and feedback are welcome.
+**Status:** experimental v0.6.0. Contributions and feedback are welcome.
 
-## What's new in v0.5.0
+## What's new in v0.6.0
+
+- Dependency hygiene review for root `package.json` and `requirements.txt` in the [dashboard](https://amoruccioq.github.io/repo-assistant/) and CLI. Distinguishes exact pins, ranges and direct sources; checks conventional JavaScript lockfile presence. Raw specifications/URLs are not included in reports.
+- Public pull request review by number: first 100 changed-file entries, priority-ranked workflow/dependency/test/removal observations; patch contents are not displayed or passed to models. Renames are classified by destination; an incomplete response suppresses absence-based findings.
+- Optional deep GitHub Action audit of tracked manifests and changed-file categories, enabled for this repository.
+- Python selected-file AST observations for dynamic evaluation, shell invocation and certificate verification settings. Optional AI advice focuses on remediation and verification tests; model output is not automatically applied.
+
+```bash
+python repo_assistant.py . --dependency-audit
+python repo_assistant.py --github OWNER/REPO --dependency-audit --pull-request 42
+python automation.py --repository . --output-dir ./audit-output --deep
+```
+
+The dependency review reads only supported root manifests, up to 128 KiB per file and 500 declarations per manifest. It does not resolve dependency graphs, lockfile contents, conditional requirements or included files, and does not query a vulnerability database. Version pinning is a reproducibility signal, not a security guarantee. The PR review reads public GitHub API metadata (the API can include patches, which are discarded); it is not a diff-level source review. Results are session-only in the browser, not stored or included in existing snapshot exports. CLI and Action exports include the new sections. No credentials, installs, issue creation, source execution or automatic fixes are required.
+
+## Previous: v0.5.0
 
 - [Live dashboard](https://amoruccioq.github.io/repo-assistant/): compare the latest default-branch commit against its first parent, with added/removed/modified file counts, score changes and draft issues for confirmed regressions.
 - Reusable GitHub Action and [workflow template](examples/maintenance-audit.yml): run on pushes, weekly or manually. Pin the action to a reviewed full commit SHA and install it in your own repository.

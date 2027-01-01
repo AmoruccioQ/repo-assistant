@@ -30,8 +30,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request_json(path: str) -> dict:
-    request = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "Repo-Assistant/0.5.0"})
+def request_json(path: str, expected=dict):
+    request = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "Repo-Assistant/0.6.0"})
     opener = urllib.request.build_opener(NoRedirect())
     try:
         with opener.open(request, timeout=20) as response:
@@ -45,7 +45,7 @@ def request_json(path: str) -> dict:
     if len(data) > 16 * 1024 * 1024:
         raise ValueError("GitHub response exceeds the size limit.")
     result = json.loads(data)
-    if not isinstance(result, dict):
+    if not isinstance(result, expected):
         raise ValueError("Unexpected GitHub response.")
     return result
 

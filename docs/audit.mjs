@@ -57,7 +57,10 @@ export async function inspect(input, fetcher = fetch) {
   const paths = [...new Set(tree.tree.filter(e => e && e.type === "blob" && e.mode !== "120000" && typeof e.path === "string").map(e => e.path))].sort();
   const selected=new Set(paths.slice(0,20000));
   const candidates=tree.tree.filter(e=>e&&e.type==="blob"&&e.mode!=="120000"&&selected.has(e.path)&&eligible(e.path)&&Number.isInteger(e.size)&&e.size>=0&&e.size<=49152&&/^[a-f0-9]{40}$/.test(e.sha)).map(({path,size,sha})=>({path,size,sha})).sort((a,b)=>a.path.localeCompare(b.path)).slice(0,200);
-  return {name,branch:meta.default_branch,files:Math.min(paths.length,20000),truncated:!!tree.truncated||paths.length>20000,candidates,...evaluate(paths.slice(0,20000),!!tree.truncated||paths.length>20000)};
+  const manifestNames=new Set(["package.json","requirements.txt","package-lock.json","npm-shrinkwrap.json","pnpm-lock.yaml","yarn.lock","bun.lock","bun.lockb"]);
+  const manifestPaths=paths.slice(0,20000).filter(p=>manifestNames.has(p));
+  const manifests=tree.tree.filter(e=>e&&e.type==="blob"&&e.mode!=="120000"&&manifestPaths.includes(e.path)&&["package.json","requirements.txt"].includes(e.path)).map(({path,size,sha})=>({path,size,sha}));
+  return {manifestPaths,manifests,name,branch:meta.default_branch,files:Math.min(paths.length,20000),truncated:!!tree.truncated||paths.length>20000,candidates,...evaluate(paths.slice(0,20000),!!tree.truncated||paths.length>20000)};
 }
 
 export function report(result) {

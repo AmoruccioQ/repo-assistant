@@ -7,9 +7,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from intelligence import audit_dependencies, decode_manifest, classify_changes, MAX_BYTES
 from maintenance import inventory_checks, readiness, improvement_plan
 
-VERSION="0.5.0"
+VERSION="0.6.0"
 MAX_FILES=20000
 MAX_TREE_BYTES=16*1024*1024
 SHA=re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
@@ -83,20 +84,32 @@ def compare_trees(before,after):
     return {"complete":complete,"added":len(b.keys()-a.keys()) if complete else None,"removed":len(a.keys()-b.keys()) if complete else None,"modified":sum(a[p]!=b[p] for p in a.keys()&b.keys()) if complete else None,"old_score":readiness(old),"new_score":readiness(new),"changes":changes,"regressions":regression,"resolved":resolved}
 
 
-def report(root,head="HEAD",base=None):
+def report(root,head="HEAD",base=None,deep=False):
     root=Path(root).resolve()
     head=commit_sha(root,head)
     base=first_parent(root,head) if base is None else commit_sha(root,base)
     after=tracked_tree(root,head)
     checks=inventory_checks(after["files"],after["truncated"])
-    delta=compare_trees(tracked_tree(root,base),after) if base else None
-    return {"version":VERSION,"head":head,"base":base,"files":len(after["files"]),"truncated":after["truncated"],"score":readiness(checks),"checks":checks,"plan":improvement_plan(checks),"comparison":delta}
+    before=tracked_tree(root,base) if base else None
+    delta=compare_trees(before,after) if before else None
+    result={"version":VERSION,"head":head,"base":base,"files":len(after["files"]),"truncated":after["truncated"],"score":readiness(checks),"checks":checks,"plan":improvement_plan(checks),"comparison":delta}
+    if deep:
+        def read_manifest(path):
+            oid=after["files"][path][1]
+            if not SHA.fullmatch(oid):raise ValueError("Invalid blob SHA.")
+            return decode_manifest(git(root,"cat-file","blob",oid,limit=MAX_BYTES))
+        result["dependencies"]=audit_dependencies(after["files"],read_manifest,after["truncated"])
+        if before:
+            a,b=before["files"],after["files"]
+            paths=([(p,"removed") for p in a.keys()-b.keys()] if not after["truncated"] else [])+[(p,"added" if p not in a else "modified") for p in b if (p in a and a[p]!=b[p]) or (p not in a and not before["truncated"])]
+            result["change_review"]=classify_changes(paths,not before["truncated"] and not after["truncated"])
+    return result
 
 
 def markdown(r):
     score=lambda x:"Unavailable" if x is None else str(x)+"/100"
     lines=["# Repo Assistant — maintenance audit","",f"Head: `{r['head']}`","",f"Readiness: **{score(r['score'])}** · {r['files']} tracked files","",
-           "Checks measure file presence only, not security, test execution or code quality. No source code was executed or uploaded.","",
+           "Readiness checks measure file presence only, not security, test execution or code quality. No source code was executed or uploaded.","",
            "## Maintenance checklist","","| Criterion | Status | Weight |","| --- | --- | ---: |"]
     lines += [f"| {c['action']} | {c['status'].upper()} | {c['weight']} |" for c in r["checks"]]
     lines += ["","## Changes vs baseline",""]
@@ -111,6 +124,9 @@ def markdown(r):
         if not d["changes"]:lines.append("No criterion status changes.")
     lines+=["","## Review tasks",""]
     lines += [f"- [ ] {c['action']} — {c['detail']}" for c in r["plan"]] or ["No confirmed missing criteria."]
+    if "dependencies" in r:
+        from intelligence import markdown_insights
+        lines+=markdown_insights(r["dependencies"],r.get("change_review"))
     lines+=["","Tasks are suggestions for human review. No issues were created automatically."]
     return "\n".join(lines)+"\n"
 
@@ -122,10 +138,11 @@ def main(argv=None):
     p.add_argument("--base",help="Exact baseline commit SHA; default: first parent of head")
     p.add_argument("--output-dir",type=Path,required=True,help="New or empty directory for report.md and report.json")
     p.add_argument("--summary",type=Path,help="Optional existing GitHub Actions step summary file")
+    p.add_argument("--deep",action="store_true",help="Read supported tracked manifests and flag changed-file risks")
     p.add_argument("--fail-on-regression",action="store_true",help="Exit 2 when a confirmed pass-to-fail change is found")
     args=p.parse_args(argv)
     try:
-        r=report(args.repository,args.head,args.base)
+        r=report(args.repository,args.head,args.base,args.deep)
         args.output_dir.mkdir(parents=True,exist_ok=True)
         paths=[args.output_dir/"report.md",args.output_dir/"report.json"]
         if any(x.exists() or x.is_symlink() for x in paths):raise ValueError("Report files already exist; choose a new directory.")

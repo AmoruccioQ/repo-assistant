@@ -91,7 +91,19 @@ def review(path, text):
             add("SRC-007",i,"Empty exception handler","Check whether intentionally ignoring this exception needs an explanation or handling.")
     if path.lower().endswith(".py"):
         try:
-            ast.parse(text, filename="<selected-file>")
+            tree=ast.parse(text, filename="<selected-file>")
+            for node in ast.walk(tree):
+                if not isinstance(node,ast.Call):continue
+                name=node.func.id if isinstance(node.func,ast.Name) else node.func.attr if isinstance(node.func,ast.Attribute) else ""
+                if isinstance(node.func,ast.Name) and name in ("eval","exec"):
+                    add("SEC-001",node.lineno,"Review dynamic code execution","If input is untrusted, dynamic evaluation can be risky. Prefer explicit parsing or a restricted operation.")
+                for kw in node.keywords:
+                    if not isinstance(kw.value,ast.Constant):continue
+                    if kw.arg=="shell" and kw.value.value is True and name in ("run","Popen","call","check_call","check_output"):
+                        add("SEC-002",node.lineno,"Review shell invocation","Prefer an argument list without shell=True when possible; verify how input is constructed.")
+                    if kw.arg=="verify" and kw.value.value is False and name in ("get","post","put","patch","delete","request"):
+                        add("SEC-003",node.lineno,"Review certificate verification setting","Check whether this disables TLS verification; use trusted certificates where appropriate.")
+            findings.sort(key=lambda f:(f["line"],f["code"]))
         except SyntaxError as exc:
             add("SRC-008",exc.lineno or 1,"Python parser rejected this file","The current Python parser could not parse this text. Check syntax, completeness and target Python version.")
         except (RecursionError,ValueError,MemoryError):

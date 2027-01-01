@@ -48,3 +48,12 @@ class AutomationTests(unittest.TestCase):
     def test_incomplete_counts(self):
         d=compare_trees({"files":{"README.md":("a","b")},"truncated":False},{"files":{},"truncated":True})
         self.assertIsNone(d["removed"]);self.assertFalse(d["regressions"]);self.assertIsNone(d["new_score"])
+
+    def test_deep_reads_tracked_not_worktree(self):
+        self.commit({"package.json":'{"dependencies":{"demo":"^1.0.0"}}',"src/demo.py":"x"})
+        self.commit({"package.json":'{"dependencies":{"demo":"2.0.0"}}'})
+        (self.root/"package.json").write_text('{"dependencies":{"untracked":"*"}}')
+        r=report(self.root,deep=True)
+        self.assertEqual(r["dependencies"]["manifests"][0]["entries"][0]["name"],"demo")
+        self.assertEqual(r["dependencies"]["manifests"][0]["entries"][0]["kind"],"exact")
+        self.assertEqual(r["change_review"]["counts"]["dependency"],1)

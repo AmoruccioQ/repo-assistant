@@ -7,6 +7,10 @@ inputs:
   head-sha:
     description: Optional exact head commit SHA (defaults to HEAD).
     required: false
+  deep:
+    description: Read supported tracked root manifests and classify changed files.
+    required: false
+    default: 'false'
   fail-on-regression:
     description: Set true to fail on a confirmed pass-to-fail maintenance check.
     required: false
@@ -23,6 +27,7 @@ runs:
       env:
         BASE_SHA: ${{ inputs.base-sha }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        DEEP: ${{ inputs.deep }}
         FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
       run: |
         set -euo pipefail
@@ -31,6 +36,7 @@ runs:
         args=(--repository "$GITHUB_WORKSPACE" --output-dir "$report_dir")
         [[ -z "$BASE_SHA" ]] || args+=(--base "$BASE_SHA")
         [[ -z "$HEAD_SHA" ]] || args+=(--head "$HEAD_SHA")
+        [[ "$DEEP" != "true" ]] || args+=(--deep)
         [[ "$FAIL_ON_REGRESSION" != "true" ]] || args+=(--fail-on-regression)
         [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || args+=(--summary "$GITHUB_STEP_SUMMARY")
         python "$GITHUB_ACTION_PATH/automation.py" "${args[@]}"

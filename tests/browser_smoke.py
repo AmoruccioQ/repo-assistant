@@ -1,5 +1,6 @@
 """Optional browser smoke test: python -m pip install playwright; python -m playwright install chromium."""
 import json
+import base64
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,8 +22,13 @@ def main():
 
             def api(route):
                 url=route.request.url
-                if "/git/blobs/" in url:
-                    data={"encoding":"base64","content":"IyBUT0RPCg=="}
+                manifest=b'{"dependencies":{"demo":"^1.0.0"}}'
+                if "/pulls/42/files?" in url:
+                    data=[{"filename":".github/workflows/demo.yml","status":"modified"},{"filename":"src/a.py","status":"modified"}]
+                elif "/pulls/42" in url:
+                    data={"changed_files":2}
+                elif "/git/blobs/" in url:
+                    data={"encoding":"base64","content":base64.b64encode(manifest).decode() if url.endswith("e"*40) else "IyBUT0RPCg=="}
                 elif "/git/ref/heads/" in url:
                     data={"object":{"type":"commit","sha":"a"*40}}
                 elif "/git/commits/" in url:
@@ -30,6 +36,8 @@ def main():
                     data={"parents":[{"sha":"b"*40}] if head else [],"tree":{"sha":("c" if head else "d")*40}}
                 elif "/git/trees/" in url:
                     data={"tree":[{"type":"blob","mode":"100644","path":"README.md","size":7,"sha":"a"*40}],"truncated":False}
+                    if "/git/trees/main?" in url and "/other/repo/" not in url:
+                        data["tree"].append({"type":"blob","mode":"100644","path":"package.json","size":len(manifest),"sha":"e"*40})
                     if "/other/repo/" in url or "d"*40 in url:
                         data["tree"].append({"type":"blob","mode":"100644","path":"LICENSE","size":3,"sha":"b"*40})
                 else:
@@ -52,6 +60,13 @@ def main():
             expect(page.locator("#source-findings")).to_contain_text("Maintenance marker")
             draft=page.locator("#source-findings a").get_attribute("href")
             assert "/issues/new?" in draft
+            page.locator("#review-deps").click()
+            expect(page.locator("#dep-result")).to_contain_text("Review unpinned version")
+            expect(page.locator("#dep-result")).to_contain_text("demo")
+            page.locator("#pr-number").fill("42")
+            page.locator("#review-pr").click()
+            expect(page.locator("#pr-result")).to_contain_text("Review workflow changes")
+            expect(page.locator("#pr-result")).to_contain_text("Review test coverage")
             page.locator("#check-changes").click()
             expect(page.locator("#changes-result")).to_contain_text("Add an open-source license")
             expect(page.locator("#changes-result")).to_contain_text("40/100 → 20/100")
@@ -59,6 +74,8 @@ def main():
             assert page.locator("html").evaluate("(el) => el.scrollWidth <= window.innerWidth")
             page.locator("#language").select_option("ru")
             expect(page.locator("#changes-result")).to_contain_text("Удалено")
+            expect(page.locator("#dep-result")).to_contain_text("Проверить диапазон версий")
+            expect(page.locator("#pr-result")).to_contain_text("Проверить изменения workflow")
             page.locator("#language").select_option("en")
             page.set_viewport_size({"width":1280,"height":960})
             with page.expect_download() as download:

@@ -1,3 +1,4 @@
+import {inspectDependencies,inspectPull} from "./intelligence.mjs";
 import {inspectChanges} from "./changes.mjs";
 import {evaluate,inspect,inspectFile,issueDraft} from "./audit.mjs";
 import {t,localizeFinding,formatDate} from "./i18n.mjs";
@@ -10,7 +11,7 @@ const setPref=(key,value)=>{try{storage.setItem(key,value);}catch{}};
 let lang=pref("repo-assistant-lang","en")==="ru"?"ru":"en";
 let theme=pref("repo-assistant-theme","system");
 if(!["system","light","dark"].includes(theme))theme="system";
-let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="";
+let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="",intel={dep:null,pr:null};
 const T=key=>t(lang,key);
 const local=f=>localizeFinding(lang,f);
 function status(key,extra="",error=false){
@@ -30,7 +31,7 @@ function applyLanguage(){
   $("progress").setAttribute("aria-label",T("readiness"));
   $("language").setAttribute("aria-label",T("language"));
   $("status").textContent=statusKey?T(statusKey)+(statusExtra?" "+statusExtra:""):"";
-  if(current){renderResult();renderSource();renderChanges();}
+  if(current){renderResult();renderSource();renderChanges();renderIntel();}
   renderHistory();
 }
 function draftLink(result,item,path=null,line=null){
@@ -88,8 +89,38 @@ function renderChanges(){
   for(const c of changes.changes){const row=element("li"),content=element("div");content.append(element("p",local(c).action,"check-title"),element("p",T(c.before)+" → "+T(c.status),"check-detail"));if(c.before==="pass"&&c.status==="fail")content.append(draftLink(current,c));row.append(indicator(c.status),content);list.append(row);}
   if(!changes.changes.length)box.append(element("p",T("unchangedChecks"),"muted"));else box.append(list);
 }
+function renderIntel(){
+  for(const kind of ["dep","pr"]){
+    const box=$(kind+"-result");box.replaceChildren();const state=intel[kind];if(!state)continue;
+    if(state.loading){box.append(element("p",T("intelLoading"),"muted"));continue;}
+    if(state.error){box.append(element("p",T("intelError")+" "+state.error,"muted"));continue;}
+    const r=state.result;
+    if(kind==="dep"){
+      if(!r.manifests.length)box.append(element("p",T("noManifest"),"muted"));
+      for(const m of r.manifests)box.append(element("p",m.path+": "+(m.status==="reviewed"?m.entries.length+" "+T("declarations"):T("unavailable")),"muted"));
+    }else{
+      box.append(element("p","#"+r.number+" · "+r.visible_files+"/"+r.total_files+" "+T("files"),"muted"));
+      const counts=element("div",undefined,"intel-counts");
+      for(const [k,v] of Object.entries(r.counts))counts.append(element("span",T("prCount_"+k)+": "+v));
+      box.append(counts);
+    }
+    if(!r.complete)box.append(element("p",T("intelIncomplete"),"muted"));
+    const list=element("ul",undefined,"intel-findings");
+    for(const f of r.findings){
+      const li=element("li");li.append(element("strong",T(f.code)+(f.package?" · "+f.package:"")),element("p",T(f.code+"_detail"),"muted"),element("span",T("priority_"+f.priority),"state-pill "+(f.priority==="high"?"fail":"unknown")));list.append(li);
+    }
+    if(!r.findings.length)box.append(element("p",T("noIntel"),"muted"));else box.append(list);
+  }
+}
+async function runIntel(kind,request){
+  if(!current||busy||sample||current.historical)return;
+  const selected=current,epoch=revision,button=$(kind==="dep"?"review-deps":"review-pr");button.disabled=true;intel[kind]={loading:true};renderIntel();
+  try{const r=await request(selected);if(epoch!==revision)return;intel[kind]={result:r};}
+  catch(error){if(epoch!==revision)return;intel[kind]={error:error instanceof Error?error.message:"Error"};}
+  finally{if(epoch===revision){button.disabled=false;renderIntel();}}
+}
 function show(result,isSample=false){
-  current=result;sample=isSample;revision++;sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
+  current=result;sample=isSample;revision++;intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
   $("source-panel").hidden=sample||current.historical||!result.candidates?.length;
   $("source-file").replaceChildren();$("source-status").textContent="";
   for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
@@ -160,4 +191,6 @@ $("check-changes").addEventListener("click",async()=>{
   catch(error){if(epoch!==revision)return;changesKey="changesError";changesExtra=error instanceof Error?error.message:"";}
   finally{if(epoch===revision){$("check-changes").disabled=false;renderChanges();}}
 });
+$("review-deps").addEventListener("click",()=>runIntel("dep",inspectDependencies));
+$("review-pr").addEventListener("click",()=>runIntel("pr",r=>inspectPull(r,Number($("pr-number").value))));
 applyTheme();applyLanguage();$("example").click();

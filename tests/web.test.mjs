@@ -48,3 +48,33 @@ test("commit comparison uses immutable trees and detects regressions",async()=>{
   responses["/git/ref/heads/main"].object.sha="invalid";
   await assert.rejects(()=>inspectChanges(input,fetcher),/Invalid commit/);
 });
+
+test("dependency declarations are classified and direct source URLs are redacted",async()=>{
+  const {parseManifest,inspectDependencies}=await import("../docs/intelligence.mjs");
+  const raw=JSON.stringify({dependencies:{a:"1.2.3",b:"^2",c:"https://user:secret@example.invalid/a"}});
+  const base64=Buffer.from(raw).toString("base64");
+  const result={name:"owner/repo",manifestPaths:["package.json"],manifests:[{path:"package.json",sha:"c".repeat(40),size:Buffer.byteLength(raw)}]};
+  const r=await inspectDependencies(result,async url=>{
+    assert.equal(url,"https://api.github.com/repos/owner/repo/git/blobs/"+"c".repeat(40));
+    return {ok:true,json:async()=>({encoding:"base64",content:base64})};
+  });
+  assert.deepEqual(r.findings.map(f=>f.code),["DEP-002","DEP-001","DEP-003"]);
+  assert.ok(!JSON.stringify(r).includes("secret"));
+  assert.deepEqual(parseManifest("requirements.txt","a==2.1\nb>=2\nc @ https://example.invalid\n-r a.txt").entries.map(e=>e.kind),["exact","range","direct"]);
+  assert.equal(parseManifest("requirements.txt","-r a.txt").unsupported,1);
+});
+test("PR review reports metadata and suppresses incomplete absence claims",async()=>{
+  const {inspectPull,classifyChanges}=await import("../docs/intelligence.mjs");
+  const r=await inspectPull({name:"a/b"},1,async url=>({ok:true,json:async()=>url.includes("/files?")?[{filename:".github/workflows/ci.yml",status:"modified",patch:"secret diff"},{filename:"src/a.py",status:"modified"}]:{changed_files:3}}));
+  assert.equal(r.complete,false);assert.deepEqual(r.findings.map(f=>f.code),["PR-001"]);assert.ok(!JSON.stringify(r).includes("secret diff"));
+  assert.deepEqual(classifyChanges([["src/a.py","modified"],["requirements.txt","modified"],["old.md","removed"]]).findings.map(f=>f.code),["PR-002","PR-003","PR-004"]);
+  await assert.rejects(()=>inspectPull({name:"a/b"},0),/Invalid pull request/);
+});
+test("oversized and invalid manifests do not yield false complete results",async()=>{
+  const {inspectDependencies,parseManifest}=await import("../docs/intelligence.mjs");
+  const result={name:"a/b",manifestPaths:["package.json"],manifests:[{path:"package.json",sha:"a".repeat(40),size:200000}]};
+  const r=await inspectDependencies(result,async()=>{throw Error("must not fetch");});
+  assert.equal(r.complete,false);assert.equal(r.findings[0].code,"DEP-005");
+  const entries=Object.fromEntries(Array.from({length:510},(_,i)=>["a"+i,"*"]));
+  assert.equal(parseManifest("package.json",JSON.stringify({dependencies:entries})).unsupported,10);
+});
