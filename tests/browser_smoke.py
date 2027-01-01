@@ -5,7 +5,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 
 def main():
@@ -25,7 +25,7 @@ def main():
 
             page.route("https://api.github.com/**", api)
             page.goto(f"http://127.0.0.1:{server.server_port}")
-            page.wait_for_function("document.querySelector('#score').textContent === '65'")
+            expect(page.locator('#score')).to_have_text('65')
             page.locator("#filter").select_option("fail")
             assert page.locator("#checks li").count() == 3
             with page.expect_download() as download:
@@ -33,11 +33,11 @@ def main():
             assert download.value.suggested_filename == "repo-assistant-report.md"
             page.locator("#repo").fill("AmoruccioQ/repo-assistant")
             page.locator("#submit").click()
-            page.wait_for_function("document.querySelector('#score').textContent === '20'")
+            expect(page.locator('#score')).to_have_text('20', timeout=15000)
             assert page.locator("#result-title").inner_text() == "AmoruccioQ/repo-assistant"
             page.locator("#example").click()
             page.set_viewport_size({"width": 390, "height": 844})
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.locator("html").evaluate("(el) => el.scrollWidth <= window.innerWidth")
             assert not errors, errors
             browser.close()
         print("Browser smoke checks passed.")
