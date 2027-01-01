@@ -1,6 +1,7 @@
 """Bounded, read-only review of explicitly selected text files."""
 from __future__ import annotations
 import base64
+import ast
 import re
 from pathlib import Path, PurePosixPath
 from github_public import request_json
@@ -73,11 +74,27 @@ def review(path, text):
             findings.append({"code":code,"line":line,"title":title,"detail":detail})
     if not text.strip():
         add("SRC-001",1,"Empty file","Verify whether the empty file is intentional.")
-    for i,line in enumerate(text.splitlines(),1):
+    lines=text.splitlines()
+    for i,line in enumerate(lines,1):
         if MARKER.search(line) and re.match(r"^\s*(#|//|/\*|\*|<!--)",line):
             add("SRC-002",i,"Maintenance marker","Review this TODO/FIXME/HACK/XXX comment; it may be intentional.")
         if len(line)>200:
             add("SRC-003",i,"Very long line","Consider formatting for readability; generated or data-heavy lines may be intentional.")
         if path.lower().endswith(".py") and re.fullmatch(r"\s*except\s*:\s*(#.*)?",line):
             add("SRC-004",i,"Bare except clause","Consider catching a more specific exception; deliberate catch-all handling may be valid.")
+        if not path.lower().endswith((".md",".markdown")) and re.fullmatch(r"(<{7} .+|={7}|>{7} .+)",line):
+            add("SRC-005",i,"Possible merge conflict marker","Verify whether this is an unresolved merge conflict or an intentional example.")
+        if (path.lower().endswith(".py") and re.fullmatch(r"\s*(breakpoint|pdb\.set_trace)\(\s*\)\s*(#.*)?",line)) or (path.lower().endswith((".js",".mjs",".ts",".jsx",".tsx")) and re.fullmatch(r"\s*debugger\s*;?\s*(//.*)?",line)):
+            add("SRC-006",i,"Debug breakpoint","Verify whether the explicit debugger stop is intentional.")
+        following=lines[i] if i<len(lines) else ""
+        if path.lower().endswith(".py") and re.fullmatch(r"\s*except(?:\s+[^:]+)?\s*:\s*(#.*)?",line) and re.fullmatch(r"\s+pass\s*(#.*)?",following) and len(following)-len(following.lstrip())>len(line)-len(line.lstrip()):
+            add("SRC-007",i,"Empty exception handler","Check whether intentionally ignoring this exception needs an explanation or handling.")
+    if path.lower().endswith(".py"):
+        try:
+            ast.parse(text, filename="<selected-file>")
+        except SyntaxError as exc:
+            add("SRC-008",exc.lineno or 1,"Python parser rejected this file","The current Python parser could not parse this text. Check syntax, completeness and target Python version.")
+        except (RecursionError,ValueError,MemoryError):
+            pass
+
     return {"path":path,"lines":len(text.splitlines()),"findings":findings,"limit_reached":len(findings)==30}

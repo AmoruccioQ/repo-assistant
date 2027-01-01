@@ -25,6 +25,8 @@ def main():
                     data={"encoding":"base64","content":"IyBUT0RPCg=="}
                 elif "/git/trees/" in url:
                     data={"tree":[{"type":"blob","path":"README.md","size":7,"sha":"a"*40}],"truncated":False}
+                    if "/other/repo/" in url:
+                        data["tree"].append({"type":"blob","path":"LICENSE","size":3,"sha":"b"*40})
                 else:
                     data={"private":False,"default_branch":"main"}
                 route.fulfill(status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(data))
@@ -45,9 +47,36 @@ def main():
             expect(page.locator("#source-findings")).to_contain_text("Maintenance marker")
             draft=page.locator("#source-findings a").get_attribute("href")
             assert "/issues/new?" in draft
+            with page.expect_download() as download:
+                page.locator("#download-html").click()
+            assert download.value.suggested_filename == "repo-assistant-report.html"
+            assert page.locator("#history-list .history-entry").count()==1
+            page.locator("#repo").fill("other/repo")
+            page.locator("#submit").click()
+            expect(page.locator("#score")).to_have_text("40")
+            expect(page.locator("#comparison")).to_contain_text("+20")
+            assert page.locator("#history-list .history-entry").count()==2
+            page.locator("#language").select_option("ru")
+            expect(page.locator("h1")).to_contain_text("Готов ли")
+            expect(page.locator("#comparison")).to_contain_text("баллов")
+            page.locator("#theme").select_option("dark")
+            expect(page.locator("html")).to_have_attribute("data-theme","dark")
+            page.reload()
+            expect(page.locator("html")).to_have_attribute("lang","ru")
+            expect(page.locator("html")).to_have_attribute("data-theme","dark")
+            assert page.locator("#history-list .history-entry").count()==2
+            page.locator("#history-list .history-entry").first.click()
+            expect(page.locator("#score")).to_have_text("40")
+            expect(page.locator("#result-kind")).to_have_text("Сохранённый аудит")
+            page.locator("#clear-history").click()
+            assert page.locator("#history-list .history-entry").count()==0
             page.locator("#example").click()
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.locator("html").evaluate("(el) => el.scrollWidth <= window.innerWidth")
+            page.screenshot(path="mobile-preview.png",full_page=True)
+            page.set_viewport_size({"width":1280,"height":960})
+            page.locator("#theme").select_option("light")
+            page.screenshot(path="desktop-preview.png",full_page=True)
             assert not errors, errors
             browser.close()
         print("Browser smoke checks passed.")

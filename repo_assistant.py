@@ -17,7 +17,7 @@ from github_public import public_inventory, NoRedirect
 from source_review import local_file, public_file, review, MAX_FILES
 from review_ai import advise
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 SKIP = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".cache"}
 DOC_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)")
 MAX_DOC_BYTES = 256 * 1024

@@ -1,73 +1,139 @@
-import {evaluate, inspect, report, inspectFile, issueDraft} from "./audit.mjs";
-const $ = id => document.getElementById(id);
-const element = (tag, text, cls) => {const node = document.createElement(tag); if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
-let current = null;
-let busy = false;
-let revision=0;
-function draftLink(result,title,detail,path=null,line=null){
-  const link=element("a","Draft GitHub issue ↗","issue-link");
-  link.href=issueDraft(result.name,title,detail,path,line);
+import {evaluate,inspect,inspectFile,issueDraft} from "./audit.mjs";
+import {t,localizeFinding,formatDate} from "./i18n.mjs";
+import {snapshot,restore,readHistory,saveHistory,compare,exportReport,HISTORY_LIMIT} from "./workspace.mjs";
+const $=id=>document.getElementById(id);
+const element=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
+const storage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)};
+const pref=(key,fallback)=>{try{return storage.getItem(key)||fallback;}catch{return fallback;}};
+const setPref=(key,value)=>{try{storage.setItem(key,value);}catch{}};
+let lang=pref("repo-assistant-lang","en")==="ru"?"ru":"en";
+let theme=pref("repo-assistant-theme","system");
+if(!["system","light","dark"].includes(theme))theme="system";
+let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false;
+const T=key=>t(lang,key);
+const local=f=>localizeFinding(lang,f);
+function status(key,extra="",error=false){
+  statusKey=key;statusExtra=extra;$("status").className=error?"error":"";$("status").textContent=T(key)+(extra?" "+extra:"");
+}
+function sourceStatus(key,extra=""){
+  sourceKey=key;sourceExtra=extra;$("source-status").textContent=key?T(key)+(extra?" "+extra:""):"";
+}
+function applyTheme(){
+  document.documentElement.dataset.theme=theme==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):theme;
+  $("theme").value=theme;
+}
+function applyLanguage(){
+  document.documentElement.lang=lang;$("language").value=lang;
+  document.querySelectorAll("[data-t]").forEach(n=>n.textContent=T(n.dataset.t));
+  document.querySelectorAll("[data-placeholder]").forEach(n=>n.placeholder=T(n.dataset.placeholder));
+  $("progress").setAttribute("aria-label",T("readiness"));
+  $("language").setAttribute("aria-label",T("language"));
+  $("status").textContent=statusKey?T(statusKey)+(statusExtra?" "+statusExtra:""):"";
+  if(current){renderResult();renderSource();}
+  renderHistory();
+}
+function draftLink(result,item,path=null,line=null){
+  const link=element("a",T("draft"),"issue-link");
+  // Keep issue drafts in English for cross-language maintainers.
+  link.href=issueDraft(result.name,item.action||item.title,item.detail,path,line);
   link.target="_blank";link.rel="noopener noreferrer";return link;
 }
-function renderChecks() {
-  const list=$("checks"); list.replaceChildren();
+function indicator(status){const node=element("span",status==="pass"?"✓":status==="fail"?"!":"?","indicator "+status);node.setAttribute("aria-label",T(status));return node;}
+function renderChecks(){
+  const list=$("checks");list.replaceChildren();
   const selected=$("filter").value;
-  const items=current.checks.filter(c=>selected==="all"||c.status===selected);
-  for(const c of items){
-    const row=element("li"), indicator=element("span",c.status==="pass"?"✓":c.status==="fail"?"!":"?","indicator "+c.status);
-    indicator.setAttribute("aria-label",c.status);
-    const content=element("div");
+  for(const item of current.checks.filter(c=>selected==="all"||c.status===selected)){
+    const c=local(item),row=element("li"),content=element("div");
     content.append(element("p",c.action,"check-title"),element("p",c.detail,"check-detail"));
-    row.append(indicator,content,element("span",c.weight+" pts","weight"));list.append(row);
+    row.append(indicator(c.status),content,element("span",c.weight+" "+T("points"),"weight"));list.append(row);
   }
-  if(!items.length)list.append(element("li","No checks match this filter."));
+  if(!list.children.length)list.append(element("li",T("noFilter")));
 }
-function show(result,sample=false) {
-  current=result;revision++;
-  $("source-panel").hidden=sample||!result.candidates?.length;
-  $("source-file").replaceChildren();$("source-findings").replaceChildren();$("source-status").textContent="";
-  for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
-  $("review-file").disabled=false;
-  $("result-kind").textContent=sample?"SAMPLE AUDIT · NOT LIVE DATA":"LIVE PUBLIC REPOSITORY AUDIT";
-  $("result-title").textContent=result.name;
-  $("result-meta").textContent=result.branch+" · "+result.files+" files in inventory"+(result.truncated?" · incomplete":"");
-  $("score").textContent=result.score===null?"—":result.score;
-  $("progress").value=result.score??0;
-  $("score-note").textContent=result.score===null?"Incomplete inventory — no reliable score.":"A checklist of seven maintenance practices.";
-  for(const status of ["pass","fail","unknown"])$(status).textContent=result.checks.filter(c=>c.status===status).length;
-  $("filter").value="all"; renderChecks();
+function renderResult(){
+  $("result-kind").textContent=T(sample?"sampleLabel":current.historical?"saved":"live");
+  $("result-title").textContent=current.name;
+  $("result-meta").textContent=current.branch+" · "+current.files+" "+T("files")+(current.truncated?" · "+T("incomplete"):"")+(current.at?" · "+formatDate(lang,current.at):"");
+  $("score").textContent=current.score===null?"—":current.score;
+  $("progress").value=current.score??0;
+  $("score-note").textContent=T(current.score===null?"scoreUnknown":"scoreNote");
+  for(const state of ["pass","fail","unknown"])$(state).textContent=current.checks.filter(c=>c.status===state).length;
+  renderChecks();
   const plans=$("plan");plans.replaceChildren();
-  for(const c of result.plan){const li=element("li"), content=element("div");content.append(element("strong",c.action),element("p","+"+c.weight+" readiness points · "+c.detail));if(!sample)content.append(draftLink(result,c.action,c.detail));li.append(content);plans.append(li);}
-  if(!result.plan.length){const li=element("li");li.append(element("div","No confirmed missing checklist items."));plans.append(li);}
-  $("results").hidden=false;
+  for(const original of current.plan){const c=local(original),li=element("li"),content=element("div");content.append(element("strong",c.action),element("p","+"+c.weight+" "+T("points")+" · "+c.detail));if(!sample&&!current.historical)content.append(draftLink(current,original));li.append(content);plans.append(li);}
+  if(!resultPlanCount()) {const li=element("li");li.append(element("div",T("noMissing")));plans.append(li);}
 }
+function resultPlanCount(){return current.plan.length;}
+function renderSource(){
+  const list=$("source-findings");list.replaceChildren();
+  const r=current.sourceReview;
+  if(!r){$("source-status").textContent=sourceKey?T(sourceKey)+(sourceExtra?" "+sourceExtra:""):"";return;}
+  $("source-status").textContent=r.path+" · "+r.lines+" "+T("lines")+" · "+r.findings.length+" "+T("findings")+(r.limit_reached?" ("+T("limit")+")":"");
+  for(const original of r.findings){const f=local(original),row=element("li"),content=element("div");content.append(element("p",T("line")+" "+f.line+" · "+f.title,"check-title"),element("p",f.detail,"check-detail"),draftLink(current,original,r.path,f.line));row.append(indicator("fail"),content);list.append(row);}
+  if(!r.findings.length)list.append(element("li",T("noFindings")));
+}
+function show(result,isSample=false){
+  current=result;sample=isSample;revision++;sourceKey="";sourceExtra="";
+  $("source-panel").hidden=sample||current.historical||!result.candidates?.length;
+  $("source-file").replaceChildren();$("source-status").textContent="";
+  for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
+  $("review-file").disabled=false;$("filter").value="all";
+  renderResult();renderSource();$("results").hidden=false;
+}
+function persist(){storageFailed=!saveHistory(storage,history);renderHistory();}
+function renderHistory(){
+  const list=$("history-list");list.replaceChildren();
+  $("clear-history").disabled=!history.length||busy;
+  $("history-status").textContent=storageFailed?T("storageError"):"";
+  for(const s of history){
+    const r=restore(s),row=element("li"),button=element("button",undefined,"history-entry");
+    button.type="button";button.disabled=busy;
+    const info=element("span",undefined,"history-info");info.append(element("strong",r.name),element("small",formatDate(lang,r.at)));
+    button.append(info,element("span",r.score===null?"—":r.score+"/100","history-score"));
+    button.addEventListener("click",()=>{if(busy)return;show(restore(s));status("snapshotNote");$("results").scrollIntoView({block:"start"});});row.append(button);list.append(row);
+  }
+  if(!history.length)list.append(element("li",T("emptyHistory"),"empty-state"));
+  for(const [id,index] of [["compare-a",1],["compare-b",0]]){
+    const control=$(id),previous=control.value;control.replaceChildren();
+    const placeholder=element("option",T("choose"));placeholder.value="";control.append(placeholder);
+    for(const s of history){const opt=element("option",s.name+" · "+formatDate(lang,s.at));opt.value=s.id;control.append(opt);}
+    if(history.some(s=>s.id===previous))control.value=previous;
+    else if(history.length>=2)control.value=history[index].id;
+  }
+  renderComparison();
+}
+function renderComparison(){
+  const box=$("comparison");box.replaceChildren();
+  const a=history.find(s=>s.id===$("compare-a").value),b=history.find(s=>s.id===$("compare-b").value);
+  if(!a||!b||a.id===b.id){box.append(element("p",T("noCompare"),"muted comparison-note"));return;}
+  const result=compare(a,b),summary=element("div",undefined,"compare-score");
+  const score=r=>r.score===null?"—":r.score+"/100";
+  summary.append(element("strong",score(result.left)),element("span",result.delta===null?"—":(result.delta>0?"+":"")+result.delta+" "+T("points")),element("strong",score(result.right)));box.append(summary);
+  const table=element("table",undefined,"compare-table"),head=element("thead"),hr=element("tr");
+  for(const label of [T("criterion"),"A","B"]){const th=element("th",label);th.scope="col";hr.append(th);}head.append(hr);table.append(head);
+  const body=element("tbody");
+  for(const row of result.rows){const tr=element("tr"),th=element("th",local(row).action);th.scope="row";tr.append(th);for(const state of [row.left,row.right]){const td=element("td");td.append(element("span",T(state),"state-pill "+state));tr.append(td);}body.append(tr);}
+  table.append(body);box.append(table);
+}
+$("language").addEventListener("change",()=>{lang=$("language").value==="ru"?"ru":"en";setPref("repo-assistant-lang",lang);applyLanguage();});
+$("theme").addEventListener("change",()=>{theme=$("theme").value;setPref("repo-assistant-theme",theme);applyTheme();});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(theme==="system")applyTheme();});
 $("audit-form").addEventListener("submit",async e=>{
-  e.preventDefault();if(busy)return;busy=true;revision++;$("submit").disabled=true;$("example").disabled=true;$("results").hidden=true;$("status").className="";$("status").textContent="Fetching the public repository inventory…";
-  try{const data=await inspect($("repo").value);show(data);$("status").textContent="Audit complete.";}
-  catch(error){$("status").className="error";$("status").textContent=error instanceof Error?error.message:"Unable to connect to GitHub.";}
-  finally{busy=false;$("submit").disabled=false;$("example").disabled=false;}
+  e.preventDefault();if(busy)return;busy=true;revision++;$("submit").disabled=true;$("example").disabled=true;$("results").hidden=true;renderHistory();status("fetching");
+  try{const result=await inspect($("repo").value);const s=snapshot(result);result.at=s.at;history=[s,...history].slice(0,HISTORY_LIMIT);persist();show(result);status("complete");}
+  catch(error){status("error",error instanceof Error?error.message:"",true);}
+  finally{busy=false;$("submit").disabled=false;$("example").disabled=false;renderHistory();}
 });
-$("example").addEventListener("click",()=>{if(busy)return;$("status").className="";$("status").textContent="Illustrative sample — no network request made.";const paths=["README.md","LICENSE","src/main.py",".gitignore","tests/test_main.py"];show({name:"example / starter-app",branch:"main",files:paths.length,truncated:false,...evaluate(paths)},true);});
+$("example").addEventListener("click",()=>{if(busy)return;status("sampleStatus");const paths=["README.md","LICENSE","src/main.py",".gitignore","tests/test_main.py"];show({name:"example / starter-app",branch:"main",files:paths.length,truncated:false,...evaluate(paths)},true);});
 $("filter").addEventListener("change",renderChecks);
-$("download").addEventListener("click",()=>{if(!current)return;const url=URL.createObjectURL(new Blob([report(current)],{type:"text/markdown;charset=utf-8"}));const link=element("a");link.href=url;link.download="repo-assistant-report.md";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+$("compare-a").addEventListener("change",renderComparison);$("compare-b").addEventListener("change",renderComparison);
+$("clear-history").addEventListener("click",()=>{history=[];persist();});
+function download(format){if(!current)return;const blob=new Blob([exportReport(current,lang,format)],{type:format==="html"?"text/html;charset=utf-8":"text/markdown;charset=utf-8"});const url=URL.createObjectURL(blob),link=element("a");link.href=url;link.download="repo-assistant-report."+(format==="html"?"html":"md");document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$("download").addEventListener("click",()=>download("markdown"));$("download-html").addEventListener("click",()=>download("html"));
 $("review-file").addEventListener("click",async()=>{
   if(!current||busy)return;
-  const snapshot=current, epoch=revision;
-  $("review-file").disabled=true;$("source-findings").replaceChildren();$("source-status").textContent="Fetching the selected public file…";
-  delete snapshot.sourceReview;
-  try{
-    const result=await inspectFile(snapshot,$("source-file").value);
-    if(epoch!==revision)return;
-    snapshot.sourceReview=result;
-    $("source-status").textContent=result.path+" · "+result.lines+" lines · "+result.findings.length+" possible findings"+(result.limit_reached?" (limit reached)":"");
-    for(const f of result.findings){
-      const row=element("li"), content=element("div");
-      content.append(element("p","Line "+f.line+" · "+f.title,"check-title"),element("p",f.detail,"check-detail"),draftLink(snapshot,f.title,f.detail,result.path,f.line));
-      row.append(element("span","!","indicator fail"),content);$("source-findings").append(row);
-    }
-    if(!result.findings.length)$("source-findings").append(element("li","No findings from these limited rules."));
-  }catch(error){if(epoch===revision)$("source-status").textContent=error instanceof Error?error.message:"File review failed.";}
+  const selected=current,epoch=revision;$("review-file").disabled=true;delete selected.sourceReview;sourceStatus("fileFetching");$("source-findings").replaceChildren();
+  try{const r=await inspectFile(selected,$("source-file").value);if(epoch!==revision)return;selected.sourceReview=r;renderSource();}
+  catch(error){if(epoch===revision)sourceStatus("fileError",error instanceof Error?error.message:"");}
   finally{if(epoch===revision)$("review-file").disabled=false;}
 });
-// Initial sample is visibly labeled and makes the interface useful offline.
-$("example").click();
+applyTheme();applyLanguage();$("example").click();

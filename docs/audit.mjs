@@ -79,6 +79,11 @@ export function reviewText(path,text){
     if(/^\s*(#|\/\/|\/\*|\*|<!--)/.test(line)&&/\b(TODO|FIXME|HACK|XXX)\b/.test(line))add("SRC-002",i+1,"Maintenance marker","Review this TODO/FIXME/HACK/XXX comment; it may be intentional.");
     if(line.length>200)add("SRC-003",i+1,"Very long line","Consider formatting for readability; generated or data-heavy lines may be intentional.");
     if(/\.py$/i.test(path)&&/^\s*except\s*:\s*(#.*)?$/.test(line))add("SRC-004",i+1,"Bare except clause","Consider catching a more specific exception; deliberate catch-all handling may be valid.");
+    const isCode=!/\.(md|markdown)$/i.test(path);
+    if(isCode&&/^(<{7} .+|={7}|>{7} .+)$/.test(line))add("SRC-005",i+1,"Possible merge conflict marker","Verify whether this is an unresolved merge conflict or an intentional example.");
+    if((/\.py$/i.test(path)&&/^\s*(breakpoint|pdb\.set_trace)\(\s*\)\s*(#.*)?$/.test(line))||(/\.(js|mjs|ts|jsx|tsx)$/i.test(path)&&/^\s*debugger\s*;?\s*(\/\/.*)?$/.test(line)))add("SRC-006",i+1,"Debug breakpoint","Verify whether the explicit debugger stop is intentional.");
+    if(/\.py$/i.test(path)&&/^\s*except(?:\s+[^:]+)?\s*:\s*(#.*)?$/.test(line)&&/^\s+pass\s*(#.*)?$/.test(lines[i+1]||"")&&(lines[i+1]||"").match(/^\s*/)[0].length>line.match(/^\s*/)[0].length)add("SRC-007",i+1,"Empty exception handler","Check whether intentionally ignoring this exception needs an explanation or handling.");
+
   });
   return {path,lines:lines.length,findings,limit_reached:findings.length===30};
 }

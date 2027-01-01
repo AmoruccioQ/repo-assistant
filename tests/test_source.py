@@ -31,9 +31,9 @@ class SourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):public_file(inventory,"b.py",fake)
 
     def test_findings(self):
-        result=review("a.py","# TODO\nexcept:\n"+"a"*201)
+        result=review("a.py","# TODO\ntry:\n    pass\nexcept:\n    "+"a"*201)
         self.assertEqual([x["code"] for x in result["findings"]], ["SRC-002","SRC-004","SRC-003"])
-        self.assertEqual([x["line"] for x in result["findings"]],[1,2,3])
+        self.assertEqual([x["line"] for x in result["findings"]],[1,4,5])
         self.assertEqual(review("a.py","print('TODO')")["findings"],[])
 
     def test_cloud_opt_in(self):
@@ -55,3 +55,11 @@ class SourceTests(unittest.TestCase):
     def test_context_bound(self):
         self.assertIn('"truncated": true',build_context([("a.py","x"*30000)],[]))
         with self.assertRaises(ValueError):response_text({"status":"incomplete"})
+
+class ExtendedSourceTests(unittest.TestCase):
+    def test_markers_breakpoint_handler(self):
+        result=review("a.py","try:\n    pass\nexcept ValueError:\n    pass\nbreakpoint()")
+        self.assertEqual([f["code"] for f in result["findings"]],["SRC-007","SRC-006"])
+        self.assertIn("SRC-005",[f["code"] for f in review("x.js","<<<<<<< HEAD\n")["findings"]])
+    def test_python_parse(self):
+        self.assertIn("SRC-008",[f["code"] for f in review("a.py","def invalid(")["findings"]])

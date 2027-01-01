@@ -2,7 +2,16 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.3.0. Contributions and feedback are welcome.
+**Status:** experimental v0.4.0. Contributions and feedback are welcome.
+
+## What's new in v0.4.0
+
+- English and Russian dashboard with persisted light, dark or system theme.
+- Up to 20 live audit snapshots stored in your device's browser; no source contents, file paths or tokens are stored. Clear history at any time. Browser storage may be unavailable or removed.
+- Side-by-side comparison of two saved snapshots, criterion by criterion; unknown scores are never treated as zero.
+- Localized Markdown and standalone, print-friendly HTML reports.
+- Expanded source checks for potential conflict markers, debug stops and empty exception handlers. Python CLI also uses the current interpreter's parser for syntax observations (no execution).
+- UI smoke tests exercise language, theme, history, comparison, export and mobile viewport.
 
 ## Browser dashboard
 
@@ -53,7 +62,7 @@ python repo_assistant.py --github AmoruccioQ/repo-assistant --review-file repo_a
 
 Each file must be eligible UTF-8 text up to 48 KiB. The remote mode reads the immutable blob from the inspected tree, never executes code, and excludes symlinks and sensitive-looking paths. Filename restrictions do not guarantee absence of secrets; review files before sending them to any model.
 
-The checks highlight comment markers, very long lines, empty files, and possible bare Python exception handlers. These are limited heuristics, not proof of bugs or vulnerabilities.
+The checks highlight comment markers, very long lines, empty files, possible bare or empty Python exception handlers, merge conflict markers and debugger stops. The CLI additionally checks Python syntax with the local interpreter parser. These are limited heuristics, not proof of bugs or vulnerabilities.
 
 ## Optional local AI
 

@@ -3,3 +3,6 @@ __pycache__/
 .venv/
 .env
 report.md
+
+mobile-preview.png
+desktop-preview.png

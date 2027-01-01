@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — 2027-01-01
+
+- Localized English/Russian dashboard, light/dark/system theme and persisted preferences.
+- Device-local bounded audit history, snapshot restore, side-by-side comparisons and clear action.
+- Bilingual Markdown and printable HTML exports.
+- Additional source heuristics and Python parser observations in the CLI.
+- Expanded unit and browser smoke checks.
+
 ## 0.3.0 — 2027-01-01
 
 - Added explicit, bounded public and local text-file inspection with line-based maintenance observations.
