@@ -11,7 +11,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = "0.1.0"
+from maintenance import inventory_checks, readiness, improvement_plan, remote_result
+from github_public import public_inventory, NoRedirect
+
+VERSION = "0.2.0"
 SKIP = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".cache"}
 DOC_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)")
 MAX_DOC_BYTES = 256 * 1024
@@ -37,30 +40,13 @@ def audit(root: Path) -> dict:
                 break
         if truncated:
             break
-    file_set = set(files)
-    root_files = {f.upper() for f in files if "/" not in f}
 
     def add(code, priority, title, detail, path=None):
         findings.append(dict(code=code, priority=priority, title=title, detail=detail, path=path))
 
-    checks = [
-        ("README", "high", "DOC-001", "Missing root README", "Explain purpose, setup, usage and contribution steps."),
-        ("LICENSE", "high", "DOC-002", "Missing root license", "Choose an appropriate license before accepting outside contributions."),
-        ("CONTRIBUTING", "medium", "DOC-003", "Missing contribution guide", "Document how to report bugs, run tests and submit changes."),
-        ("SECURITY", "medium", "DOC-004", "Missing security policy", "Provide a private vulnerability reporting process."),
-    ]
-    for prefix, priority, code, title, detail in checks:
-        candidates = root_files | {f.split("/")[-1].upper() for f in files if f.count("/") == 1 and f.startswith((".github/", "docs/"))}
-        applicable = root_files if prefix in {"README", "LICENSE"} else candidates
-        if not any(f == prefix or f.startswith(prefix + ".") or (prefix == "LICENSE" and f in {"COPYING", "COPYING.TXT"}) for f in applicable):
-            add(code, priority, title, detail)
-
-    if not any(f.startswith(".github/workflows/") and f.endswith((".yml", ".yaml")) for f in files):
-        add("CI-001", "medium", "No GitHub Actions workflow detected", "Consider an automated test or lint workflow if applicable.")
-    if not any(any(part in {"test", "tests", "__tests__"} for part in f.split("/")[:-1]) or Path(f).name.startswith("test_") or ".test." in Path(f).name for f in files):
-        add("TEST-001", "medium", "No conventional test files detected", "Add automated tests or document the existing test strategy.")
-    if ".gitignore" not in file_set:
-        add("META-001", "low", "Missing root .gitignore", "Ignore local settings, dependency caches and generated files as appropriate.")
+    checks = inventory_checks(files, truncated)
+    for check in improvement_plan(checks):
+        add(check["code"], check["priority"], check["action"], check["detail"])
 
     docs = [f for f in files if f.lower().endswith((".md", ".markdown"))]
     scanned = 0
@@ -78,7 +64,7 @@ def audit(root: Path) -> dict:
             skipped += 1
             continue
         scanned += 1
-        for target in set(DOC_LINK.findall(body)):
+        for target in sorted(set(DOC_LINK.findall(body))):
             target = target.split("#", 1)[0].split("?", 1)[0]
             if not target or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", target) or target.startswith(("//", "/")):
                 continue
@@ -93,7 +79,7 @@ def audit(root: Path) -> dict:
         add("SCOPE-001", "low", "Audit coverage is limited", f"File cap reached: {truncated}; markdown files not scanned: {max(0, len(docs)-MAX_DOCS)+skipped}.")
     order = {"high": 0, "medium": 1, "low": 2}
     findings.sort(key=lambda x: (order[x["priority"]], x["code"], x["path"] or ""))
-    return {"version": VERSION, "repository": root.name, "files_count": len(files), "markdown_scanned": scanned, "findings": findings}
+    return {"version": VERSION, "repository": root.name, "source": "local", "files_count": len(files), "markdown_scanned": scanned, "findings": findings, "checks": checks, "readiness": readiness(checks), "plan": improvement_plan(checks)}
 
 
 def local_ai(result: dict, model: str) -> str:
@@ -102,10 +88,10 @@ def local_ai(result: dict, model: str) -> str:
     prompt = "You are a repository maintenance advisor. Based only on the audit findings, suggest up to five practical improvements, prioritizing high issues. Do not invent findings or claim to have read source code. Return concise plain Markdown. Audit: " + json.dumps(payload)
     req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=json.dumps({"model": model, "prompt": prompt, "stream": False}).encode(), headers={"Content-Type": "application/json"})
     # Explicitly disable proxy use: local model only.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     with opener.open(req, timeout=120) as response:
         raw = json.loads(response.read(1024 * 1024))
-    answer = raw.get("response")
+    answer = raw.get("response") if isinstance(raw, dict) else None
     if not isinstance(answer, str) or not answer.strip():
         raise ValueError("Local model returned no advice.")
     return answer.strip()
@@ -113,6 +99,10 @@ def local_ai(result: dict, model: str) -> str:
 
 def markdown(result: dict) -> str:
     lines = ["# Repository maintenance report", "", f"Files inspected: {result['files_count']} | Markdown files scanned: {result['markdown_scanned']}", "", "This is a heuristic audit, not a security scan or a guarantee of quality.", ""]
+    score = result.get("readiness")
+    if result.get("source") == "github-public":
+        lines += ["Public GitHub file inventory only; document content and local links were not inspected.", ""]
+    lines += [f"**Maintenance readiness: {score}/100**" if score is not None else "**Maintenance readiness: unavailable (incomplete inventory)**", "", "This weighted checklist measures file presence, not code quality, security or project popularity.", ""]
     for level in ("high", "medium", "low"):
         subset = [f for f in result["findings"] if f["priority"] == level]
         lines += [f"## {level.title()} priority ({len(subset)})", ""]
@@ -124,6 +114,12 @@ def markdown(result: dict) -> str:
         if not subset:
             lines.append("- No findings in this category.")
         lines.append("")
+    lines += ["## Prioritized improvement plan", ""]
+    for i, check in enumerate(result.get("plan", []), 1):
+        lines.append(f"{i}. {check['action']} (+{check['weight']} readiness points if satisfied) — {check['detail']}")
+    if not result.get("plan"):
+        lines.append("No confirmed missing checklist items.")
+    lines.append("")
     if "ai_advice" in result:
         lines += ["## Local AI suggestions (review before acting)", "", result["ai_advice"], ""]
     return "\n".join(lines)
@@ -132,13 +128,14 @@ def markdown(result: dict) -> str:
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository", nargs="?", default=".", help="Local repository directory")
+    parser.add_argument("--github", metavar="OWNER/REPO", help="Audit a public GitHub repository by name or HTTPS URL")
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
     parser.add_argument("--output", type=Path, help="Write report to a new file (never overwrites)")
     parser.add_argument("--ollama-model", help="Optional installed local Ollama model name")
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args(argv)
     try:
-        result = audit(Path(args.repository))
+        result = remote_result(public_inventory(args.github), VERSION) if args.github else audit(Path(args.repository))
         if args.ollama_model:
             try:
                 result["ai_advice"] = local_ai(result, args.ollama_model)

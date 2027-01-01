@@ -1,0 +1,64 @@
+export const rules = [
+  ["DOC-001",20,"high","Documentation","Add a root README","Explain purpose, setup and usage."],
+  ["DOC-002",20,"high","Governance","Add an open-source license","Choose an appropriate license before accepting contributions."],
+  ["DOC-003",10,"medium","Governance","Add contribution guidance","Describe how to report bugs, run tests and submit changes."],
+  ["DOC-004",10,"medium","Governance","Publish a security policy","Explain how to report vulnerabilities privately."],
+  ["CI-001",15,"medium","Automation","Add continuous integration","Run tests or relevant validation on changes."],
+  ["TEST-001",20,"medium","Automation","Add conventional test files","Add automated tests or document where existing tests live."],
+  ["META-001",5,"low","Hygiene","Add a root .gitignore","Exclude local settings, caches and generated files."]
+];
+
+export function normalizeRepo(input) {
+  let value = input.trim();
+  if (value.includes("://")) {
+    // Validate raw path before URL normalization can collapse dot segments.
+    const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/?$/i.exec(value);
+    if (!match) throw Error("Enter a public https://github.com/OWNER/REPO URL.");
+    value = match[1];
+  }
+  value = value.replace(/\.git$/, "");
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value) || value.split("/").some(x => x === "." || x === ".."))
+    throw Error("Enter OWNER/REPO or a public GitHub URL.");
+  return value;
+}
+
+export function evaluate(paths, truncated = false) {
+  const files = [...new Set(paths)];
+  const root = files.filter(p => !p.includes("/")).map(p => p.toUpperCase());
+  const shared = [...root, ...files.filter(p => /^\.(github)\/[^/]+$|^docs\/[^/]+$/.test(p)).map(p => p.split("/").pop().toUpperCase())];
+  const has = (prefix, list) => list.some(p => p === prefix || p.startsWith(prefix + "."));
+  const values = [
+    has("README", root), has("LICENSE", root) || root.some(p => ["COPYING","COPYING.TXT"].includes(p)),
+    has("CONTRIBUTING", shared), has("SECURITY", shared),
+    files.some(p => /^\.github\/workflows\/.*\.(yml|yaml)$/.test(p)),
+    files.some(p => {const parts = p.split("/"), name = parts.pop(); return parts.some(x => ["test","tests","__tests__"].includes(x)) || name.startsWith("test_") || name.includes(".test.");}),
+    files.includes(".gitignore")
+  ];
+  const checks = rules.map(([code,weight,priority,area,action,detail],i) => ({code,weight,priority,area,action,detail,status:values[i] ? "pass" : truncated ? "unknown" : "fail"}));
+  return {checks,score:checks.some(c=>c.status==="unknown")?null:checks.filter(c=>c.status==="pass").reduce((sum,c)=>sum+c.weight,0),plan:checks.filter(c=>c.status==="fail").sort((a,b)=>b.weight-a.weight||a.code.localeCompare(b.code))};
+}
+
+async function json(path, fetcher) {
+  const response = await fetcher("https://api.github.com" + path, {headers:{Accept:"application/vnd.github+json"}, credentials:"omit",redirect:"error",signal:AbortSignal.timeout(20000)});
+  if (!response.ok) {
+    if (response.status === 404) throw Error("Repository not found or not public.");
+    if ([403,429].includes(response.status)) throw Error("GitHub rate limit or access restriction. Try again later.");
+    throw Error("GitHub returned HTTP " + response.status + ".");
+  }
+  return response.json();
+}
+
+export async function inspect(input, fetcher = fetch) {
+  const name = normalizeRepo(input);
+  const meta = await json("/repos/" + name, fetcher);
+  if (meta.private !== false || typeof meta.default_branch !== "string" || !meta.default_branch) throw Error("Public repository with a default branch required.");
+  const tree = await json("/repos/" + name + "/git/trees/" + encodeURIComponent(meta.default_branch) + "?recursive=1", fetcher);
+  if (!Array.isArray(tree.tree)) throw Error("No repository tree available.");
+  const paths = [...new Set(tree.tree.filter(e => e && e.type === "blob" && e.mode !== "120000" && typeof e.path === "string").map(e => e.path))].sort();
+  return {name,branch:meta.default_branch,files:Math.min(paths.length,20000),truncated:!!tree.truncated||paths.length>20000,...evaluate(paths.slice(0,20000),!!tree.truncated||paths.length>20000)};
+}
+
+export function report(result) {
+  const plain = v => String(v).replace(/[\r\n]/g," ");
+  return ["# Repository readiness report", "", "**Repository:** "+plain(result.name), "**Readiness:** "+(result.score===null?"Unavailable (incomplete inventory)":result.score+"/100"), "", "Weighted file-presence checklist only; not code quality or security.", "", "## Checklist", ...result.checks.map(c=>"- "+c.status.toUpperCase()+" — "+c.action+" ("+c.weight+" points)"), "", "## Improvement plan", ...result.plan.map((c,i)=>(i+1)+". "+c.action+" — "+c.detail), ""].join("\n");
+}
