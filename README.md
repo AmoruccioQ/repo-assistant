@@ -4,6 +4,25 @@ A small, read-only maintenance assistant for public software repositories. Ident
 
 **Status:** v1.0.0 — supervised maintenance assistant. Contributions and feedback are welcome.
 
+[**Try the live dashboard**](https://amoruccioq.github.io/repo-assistant/) · [Release v1.0.0](https://github.com/AmoruccioQ/repo-assistant/releases/tag/v1.0.0) · [Русский](README.ru.md) · [Live walkthrough](DEMO.md) · [Share feedback](https://github.com/AmoruccioQ/repo-assistant/issues/new?template=feedback.yml)
+
+![Repo Assistant v1.0.0 on a live public Express.js repository: 80/100 maintenance readiness and workflow controls, Russian UI](docs/media/express-audit.jpg)
+
+### Try it in one minute
+
+1. Open the [dashboard](https://amoruccioq.github.io/repo-assistant/) (no account or API key).
+2. Enter a public repository you manage or are authorized to review.
+3. Run the maintenance workflow, choose the optional checks and inspect the prioritized tasks. Export the plan as JSON or the inventory report as Markdown.
+4. Tell us whether the results were useful via the [feedback form](https://github.com/AmoruccioQ/repo-assistant/issues/new?template=feedback.yml).
+
+### Why this exists
+
+Small open-source projects often need a lightweight way to spot missing maintenance practices, organize review work, and keep changes human-supervised. Repo Assistant combines these checks into one reproducible workflow. Optional model advice is available from a loopback-only server; the public dashboard performs deterministic checks. This is a newly released project, and independent usage and feedback are still being gathered.
+
+**Evidence:** [ten live public workflow runs and automated tests](TESTING.md), [screenshots from a live run](DEMO.md), and [GitHub Actions](https://github.com/AmoruccioQ/repo-assistant/actions). These are test results, not evidence of adoption.
+
+For any security-oriented review, use repositories and data you own or have permission to review. Do not submit secrets or unpublished vulnerability details to public issues.
+
 ## Version 1.0.0
 
 - Unified public dashboard with a priority filter, localized model advice and bounded PR added-line review.

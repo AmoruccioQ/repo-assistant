@@ -1,0 +1,34 @@
+name: Product feedback / pilot
+description: Share your experience using Repo Assistant on a repository you maintain or are authorized to review.
+title: "[Feedback]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying Repo Assistant. Please do not include credentials, private code, personal data, or undisclosed vulnerabilities. See SECURITY.md for sensitive reports.
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Which workflow did you try?
+      options:
+        - Public web dashboard
+        - CLI agent workflow
+        - Local web AI
+        - GitHub Action
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: What did you try, and was it useful?
+      description: Describe actual experience, including unclear or incorrect results. A public repository link is optional.
+    validations:
+      required: true
+  - type: textarea
+    id: improvement
+    attributes:
+      label: What should we improve?
+      description: Specific steps and expected behavior help. Redacted screenshots are welcome.
+    validations:
+      required: false
