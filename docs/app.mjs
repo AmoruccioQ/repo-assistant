@@ -78,7 +78,7 @@ function renderSource(){
   if(!r){$("source-status").textContent=sourceKey?T(sourceKey)+(sourceExtra?" "+sourceExtra:""):"";return;}
   $("source-status").textContent=r.path+" · "+r.lines+" "+T("lines")+" · "+r.findings.length+" "+T("findings")+(r.limit_reached?" ("+T("limit")+")":"");
   for(const original of r.findings){const f=local(original),row=element("li"),content=element("div");content.append(element("p",T("line")+" "+f.line+" · "+f.title,"check-title"),element("p",f.detail,"check-detail"),draftLink(current,original,r.path,f.line));row.append(indicator("fail"),content);list.append(row);}
-  if(!r.findings.length)list.append(element("li",T("noFindings")));
+  if(!r.findings.length)list.append(element("li",T("noFindings"),"source-empty"));
 }
 function renderChanges(){
   const box=$("changes-result");box.replaceChildren();

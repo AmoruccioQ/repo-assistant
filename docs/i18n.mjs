@@ -58,3 +58,6 @@ Object.assign(ru,{workflowIntro:"Запустите нужные проверк�
 
 Object.assign(en,{prDiffCoverage:"Added-line review (eligible files)",prDiffSkipped:"Skipped", "PR-006":"Review added dynamic evaluation","PR-007":"Review added pickle deserialization","PR-008":"Review added HTML insertion","PR-006_detail":"Heuristic only: verify input trust and full context.","PR-007_detail":"Heuristic only: verify whether input is trusted.","PR-008_detail":"Heuristic only: verify whether untrusted values reach HTML insertion."});
 Object.assign(ru,{prDiffCoverage:"Проверка добавленных строк (поддерживаемые файлы)",prDiffSkipped:"Пропущено","PR-006":"Проверить добавленное динамическое выполнение","PR-007":"Проверить добавленную десериализацию pickle","PR-008":"Проверить добавленную вставку HTML","PR-006_detail":"Эвристика: проверьте источник данных и контекст.","PR-007_detail":"Эвристика: проверьте доверенность входных данных.","PR-008_detail":"Эвристика: проверьте, попадают ли недоверенные данные в HTML."});
+
+Object.assign(en,{pilotFeedback:"Tried this audit? Tell us what worked and what needs improvement.",pilotFeedbackLink:"Share feedback on GitHub"});
+Object.assign(ru,{pilotFeedback:"Попробовали аудит? Расскажите, что оказалось полезным и что стоит улучшить.",pilotFeedbackLink:"Оставить отзыв на GitHub"});

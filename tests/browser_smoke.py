@@ -28,7 +28,7 @@ def main():
                 elif "/pulls/42" in url:
                     data={"changed_files":2}
                 elif "/git/blobs/" in url:
-                    data={"encoding":"base64","content":base64.b64encode(manifest).decode() if url.endswith("e"*40) else "IyBUT0RPCg=="}
+                    data={"encoding":"base64","content":base64.b64encode(manifest).decode() if url.endswith("e"*40) else base64.b64encode(b"const x = 1;\n").decode() if url.endswith("f"*40) else "IyBUT0RPCg=="}
                 elif "/git/ref/heads/" in url:
                     data={"object":{"type":"commit","sha":"a"*40}}
                 elif "/git/commits/" in url:
@@ -38,6 +38,7 @@ def main():
                     data={"tree":[{"type":"blob","mode":"100644","path":"README.md","size":7,"sha":"a"*40}],"truncated":False}
                     if "/git/trees/main?" in url and "/other/repo/" not in url:
                         data["tree"].append({"type":"blob","mode":"100644","path":"package.json","size":len(manifest),"sha":"e"*40})
+                        data["tree"].append({"type":"blob","mode":"100644","path":"src/clean.js","size":13,"sha":"f"*40})
                     if "/other/repo/" in url or "d"*40 in url:
                         data["tree"].append({"type":"blob","mode":"100644","path":"LICENSE","size":3,"sha":"b"*40})
                 else:
@@ -72,6 +73,12 @@ def main():
             expect(page.locator("#source-findings")).to_contain_text("Maintenance marker")
             draft=page.locator("#source-findings a").get_attribute("href")
             assert "/issues/new?" in draft
+            expect(page.locator("#pilot-feedback")).to_have_attribute("href","https://github.com/AmoruccioQ/repo-assistant/issues/new?template=feedback.yml")
+            page.locator("#source-file").select_option("src/clean.js")
+            page.locator("#review-file").click()
+            expect(page.locator("#source-findings .source-empty")).to_be_visible()
+            assert page.locator("#source-findings .source-empty").evaluate("(el) => getComputedStyle(el).display === 'block'")
+            page.locator("#source-file").select_option("README.md")
             page.locator("#review-deps").click()
             expect(page.locator("#dep-result")).to_contain_text("Review unpinned version")
             expect(page.locator("#dep-result")).to_contain_text("demo")
