@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2027-01-01
+
+- Added explicit, bounded public and local text-file inspection with line-based maintenance observations.
+- Added selected-file review in the dashboard and prefilled, user-submitted GitHub issue drafts.
+- Added opt-in source review with local Ollama or OpenAI Responses API through CLI. Cloud mode accepts selected public source only and requires explicit authorization.
+- Added tests covering file safety, model request construction and issue draft URLs.
+
 ## 0.2.0 — 2027-01-01
 
 - Added public GitHub default-branch inventory audits (read-only, no API token).

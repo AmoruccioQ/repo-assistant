@@ -2,7 +2,7 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.2.0. Contributions and feedback are welcome.
+**Status:** experimental v0.3.0. Contributions and feedback are welcome.
 
 ## Browser dashboard
 
@@ -14,7 +14,7 @@ Run locally:
 python -m http.server 8000 --bind 127.0.0.1 --directory docs
 ```
 
-Open http://127.0.0.1:8000 in your browser. Live checks make direct, unauthenticated requests to the GitHub REST API. GitHub Pages can serve the same directory without a backend. No private repositories, tokens or source content are requested.
+Open http://127.0.0.1:8000 in your browser. Live checks make direct, unauthenticated requests to the GitHub REST API. GitHub Pages can serve the same directory without a backend. Private repositories and tokens are not requested. A public file is downloaded only when you explicitly select it for review.
 
 ## Quick start
 
@@ -40,6 +40,21 @@ On Windows, use `py -3` instead of `python` if necessary. Run from the directory
 - Never executes project code, changes repository files, or creates GitHub issues.
 - Writes reports only when requested and refuses to overwrite existing files.
 
+## Selected-file review
+
+The browser dashboard offers line-based checks on one explicitly selected public source or documentation file. It can open a prefilled GitHub issue draft for a finding; you decide whether to submit it. The report includes the selected-file observations, separate from readiness scoring.
+
+The CLI can inspect up to three explicitly named files locally or in a public GitHub repository:
+
+```bash
+python repo_assistant.py . --review-file repo_assistant.py
+python repo_assistant.py --github AmoruccioQ/repo-assistant --review-file repo_assistant.py
+```
+
+Each file must be eligible UTF-8 text up to 48 KiB. The remote mode reads the immutable blob from the inspected tree, never executes code, and excludes symlinks and sensitive-looking paths. Filename restrictions do not guarantee absence of secrets; review files before sending them to any model.
+
+The checks highlight comment markers, very long lines, empty files, and possible bare Python exception handlers. These are limited heuristics, not proof of bugs or vulnerabilities.
+
 ## Optional local AI
 
 If Ollama is already installed and running, with a model downloaded, use:
@@ -49,7 +64,23 @@ ollama list
 python repo_assistant.py . --ollama-model YOUR_INSTALLED_MODEL
 ```
 
-Only issue codes, generic finding labels, priorities and a file count are sent to the local Ollama server. Source code, filenames and repository name are not sent. If the model is offline the normal report is still returned. Model recommendations are untrusted suggestions; review them yourself.
+Without selected files, only generic audit findings and a count are sent to the local Ollama service. For a selected-file AI review, the explicitly selected source and finding metadata are sent to the local server:
+
+```bash
+python repo_assistant.py . --review-file repo_assistant.py --ollama-model YOUR_INSTALLED_MODEL
+```
+
+Model context is capped at 24,000 source characters and clipping is labeled. Treat all output as unverified. The tool does not execute code, call model tools, or apply changes. If the model is offline the normal report is still returned. Model recommendations are untrusted suggestions; review them yourself.
+
+## Optional OpenAI code review (CLI only)
+
+No OpenAI API key is needed for ordinary audits. For an explicitly authorized public-source review, configure your own `OPENAI_API_KEY` environment variable using the [OpenAI API quickstart](https://developers.openai.com/api/docs/quickstart), then:
+
+```bash
+python repo_assistant.py --github AmoruccioQ/repo-assistant --review-file repo_assistant.py --openai-model YOUR_AVAILABLE_MODEL --allow-cloud-review
+```
+
+This sends selected public source and findings to the OpenAI API and may incur charges. Private/local files are not supported by this cloud mode. Never commit API keys. The request uses `store: false`, which is not a guarantee of zero retention. No key is exposed in the static dashboard. Provider calls are optional; model failures retain the deterministic report. Live paid API and Ollama responses have not been tested with a real key/model in this release.
 
 ## Readiness scoring
 
@@ -63,7 +94,7 @@ Only issue codes, generic finding labels, priorities and a file count are sent t
 | Conventional test files | 20 |
 | Root .gitignore | 5 |
 
-This measures file presence only, not code quality, security, license validity, test coverage, ecosystem importance, or desirability. If a limited inventory leaves checks unknown, no numeric score is shown. Remote audits do not read Markdown contents; local audits additionally inspect relative links. Public API requests can be rate-limited; retry later.
+This measures file presence only, not code quality, security, license validity, test coverage, ecosystem importance, or desirability. If a limited inventory leaves checks unknown, no numeric score is shown. Remote inventory audits do not read file contents unless explicitly selected for review; local audits additionally inspect relative links. Public API requests can be rate-limited; retry later.
 
 ## Limitations
 

@@ -55,10 +55,46 @@ export async function inspect(input, fetcher = fetch) {
   const tree = await json("/repos/" + name + "/git/trees/" + encodeURIComponent(meta.default_branch) + "?recursive=1", fetcher);
   if (!Array.isArray(tree.tree)) throw Error("No repository tree available.");
   const paths = [...new Set(tree.tree.filter(e => e && e.type === "blob" && e.mode !== "120000" && typeof e.path === "string").map(e => e.path))].sort();
-  return {name,branch:meta.default_branch,files:Math.min(paths.length,20000),truncated:!!tree.truncated||paths.length>20000,...evaluate(paths.slice(0,20000),!!tree.truncated||paths.length>20000)};
+  const selected=new Set(paths.slice(0,20000));
+  const candidates=tree.tree.filter(e=>e&&e.type==="blob"&&e.mode!=="120000"&&selected.has(e.path)&&eligible(e.path)&&Number.isInteger(e.size)&&e.size>=0&&e.size<=49152&&/^[a-f0-9]{40}$/.test(e.sha)).map(({path,size,sha})=>({path,size,sha})).sort((a,b)=>a.path.localeCompare(b.path)).slice(0,200);
+  return {name,branch:meta.default_branch,files:Math.min(paths.length,20000),truncated:!!tree.truncated||paths.length>20000,candidates,...evaluate(paths.slice(0,20000),!!tree.truncated||paths.length>20000)};
 }
 
 export function report(result) {
   const plain = v => String(v).replace(/[\r\n]/g," ");
-  return ["# Repository readiness report", "", "**Repository:** "+plain(result.name), "**Readiness:** "+(result.score===null?"Unavailable (incomplete inventory)":result.score+"/100"), "", "Weighted file-presence checklist only; not code quality or security.", "", "## Checklist", ...result.checks.map(c=>"- "+c.status.toUpperCase()+" — "+c.action+" ("+c.weight+" points)"), "", "## Improvement plan", ...result.plan.map((c,i)=>(i+1)+". "+c.action+" — "+c.detail), ""].join("\n");
+  return ["# Repository readiness report", "", "**Repository:** "+plain(result.name), "**Readiness:** "+(result.score===null?"Unavailable (incomplete inventory)":result.score+"/100"), "", "Weighted file-presence checklist only; not code quality or security.", "", "## Checklist", ...result.checks.map(c=>"- "+c.status.toUpperCase()+" — "+c.action+" ("+c.weight+" points)"), "", "## Improvement plan", ...result.plan.map((c,i)=>(i+1)+". "+c.action+" — "+c.detail), "", ...(result.sourceReview?["## Selected-file review: "+plain(result.sourceReview.path),...result.sourceReview.findings.map(f=>"- Line "+f.line+": "+f.title+" — "+f.detail),result.sourceReview.findings.length?"":"No findings from these limited rules."] : []), ""].join("\n");
+}
+
+const allowedExt = /\.(py|js|mjs|ts|tsx|jsx|go|rs|java|c|cpp|h|cs|rb|php|md|markdown)$/i;
+const blockedDirs=new Set([".git","node_modules","vendor","dist","build",".venv","venv","__pycache__"]);
+export function eligible(path) {
+  return typeof path==="string" && allowedExt.test(path) && !/[\\\x00-\x1f]/.test(path) && path.split("/").every(p=>p && !p.startsWith(".")&&!blockedDirs.has(p.toLowerCase())&&!/(^|[._-])(secret|secrets|credential|credentials|password|passwords|token|tokens|private|apikey|api_key)([._-]|$)/i.test(p));
+}
+export function reviewText(path,text){
+  const lines=text.split(/\r?\n/);if(lines.at(-1)==="")lines.pop();
+  const findings=[];
+  const add=(code,line,title,detail)=>{if(findings.length<30)findings.push({code,line,title,detail});};
+  if(!text.trim())add("SRC-001",1,"Empty file","Verify whether the empty file is intentional.");
+  lines.forEach((line,i)=>{
+    if(/^\s*(#|\/\/|\/\*|\*|<!--)/.test(line)&&/\b(TODO|FIXME|HACK|XXX)\b/.test(line))add("SRC-002",i+1,"Maintenance marker","Review this TODO/FIXME/HACK/XXX comment; it may be intentional.");
+    if(line.length>200)add("SRC-003",i+1,"Very long line","Consider formatting for readability; generated or data-heavy lines may be intentional.");
+    if(/\.py$/i.test(path)&&/^\s*except\s*:\s*(#.*)?$/.test(line))add("SRC-004",i+1,"Bare except clause","Consider catching a more specific exception; deliberate catch-all handling may be valid.");
+  });
+  return {path,lines:lines.length,findings,limit_reached:findings.length===30};
+}
+export async function inspectFile(result,path,fetcher=fetch){
+  const entry=result.candidates?.find(x=>x.path===path);
+  if(!entry||!eligible(path)||!Number.isInteger(entry.size)||entry.size<0||entry.size>49152||!/^[a-f0-9]{40}$/.test(entry.sha))throw Error("File is not eligible for review.");
+  const data=await json("/repos/"+normalizeRepo(result.name)+"/git/blobs/"+entry.sha,fetcher);
+  if(data.encoding!=="base64"||typeof data.content!=="string"||data.content.length>100000)throw Error("Unsupported file encoding or size.");
+  const binary=atob(data.content.replace(/\s/g,""));
+  if(binary.length!==entry.size||binary.length>49152||binary.includes("\0"))throw Error("Unexpected file size or binary data.");
+  const text=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));
+  return reviewText(path,text);
+}
+export function issueDraft(name, title, detail, path=null, line=null){
+  const repo=normalizeRepo(name);
+  const heading="[Repo Assistant] "+title;
+  const body=["## Observation",detail,path?"File: "+path.replace(/[\r\n]/g," ")+(line?" (line "+line+")":""):"","## Suggested next step","Confirm the observation and decide whether a change is appropriate.","Generated as an unverified draft by Repo Assistant. Review before submitting."].filter(Boolean).join("\n\n");
+  return "https://github.com/"+repo+"/issues/new?"+new URLSearchParams({title:heading,body}).toString();
 }

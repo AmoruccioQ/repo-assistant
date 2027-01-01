@@ -31,7 +31,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request_json(path: str) -> dict:
-    request = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "Repo-Assistant/0.2.0"})
+    request = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "Repo-Assistant/0.3.0"})
     opener = urllib.request.build_opener(NoRedirect())
     try:
         with opener.open(request, timeout=20) as response:
@@ -63,4 +63,6 @@ def public_inventory(value: str, fetch=request_json) -> dict:
     if not isinstance(entries, list):
         raise ValueError("No repository tree available.")
     paths = sorted({e["path"] for e in entries if isinstance(e, dict) and e.get("type") == "blob" and e.get("mode") != "120000" and isinstance(e.get("path"), str)})
-    return {"name": name, "branch": branch, "paths": paths[:20000], "truncated": bool(tree.get("truncated")) or len(paths) > 20000}
+    selected=set(paths[:20000])
+    blobs={e["path"]:{"sha":e.get("sha"),"size":e.get("size")} for e in entries if isinstance(e,dict) and e.get("type")=="blob" and e.get("mode")!="120000" and isinstance(e.get("path"),str) and e["path"] in selected}
+    return {"name": name, "branch": branch, "paths": paths[:20000], "truncated": bool(tree.get("truncated")) or len(paths) > 20000, "blobs":blobs}

@@ -14,7 +14,10 @@ from pathlib import Path
 from maintenance import inventory_checks, readiness, improvement_plan, remote_result
 from github_public import public_inventory, NoRedirect
 
-VERSION = "0.2.0"
+from source_review import local_file, public_file, review, MAX_FILES
+from review_ai import advise
+
+VERSION = "0.3.0"
 SKIP = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".cache"}
 DOC_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)")
 MAX_DOC_BYTES = 256 * 1024
@@ -101,7 +104,7 @@ def markdown(result: dict) -> str:
     lines = ["# Repository maintenance report", "", f"Files inspected: {result['files_count']} | Markdown files scanned: {result['markdown_scanned']}", "", "This is a heuristic audit, not a security scan or a guarantee of quality.", ""]
     score = result.get("readiness")
     if result.get("source") == "github-public":
-        lines += ["Public GitHub file inventory only; document content and local links were not inspected.", ""]
+        lines += ["Public GitHub inventory; only explicitly selected text files receive additional inspection. Local link checks are not run remotely.", ""]
     lines += [f"**Maintenance readiness: {score}/100**" if score is not None else "**Maintenance readiness: unavailable (incomplete inventory)**", "", "This weighted checklist measures file presence, not code quality, security or project popularity.", ""]
     for level in ("high", "medium", "low"):
         subset = [f for f in result["findings"] if f["priority"] == level]
@@ -120,8 +123,20 @@ def markdown(result: dict) -> str:
     if not result.get("plan"):
         lines.append("No confirmed missing checklist items.")
     lines.append("")
+    if result.get("source_reviews"):
+        lines += ["## Selected-file review (heuristics; not a security scan)", ""]
+        for reviewed in result["source_reviews"]:
+            safe_path=reviewed["path"].replace("\n"," ").replace("`","'")
+            lines.append(f"### `{safe_path}` ({reviewed['lines']} lines)")
+            for f in reviewed["findings"]:
+                lines.append(f"- Line {f['line']}: {f['title']} — {f['detail']}")
+            if not reviewed["findings"]:
+                lines.append("- No findings from these limited rules.")
+            if reviewed["limit_reached"]:
+                lines.append("- Finding limit reached.")
+            lines.append("")
     if "ai_advice" in result:
-        lines += ["## Local AI suggestions (review before acting)", "", result["ai_advice"], ""]
+        lines += ["## AI suggestions (unverified; review before acting)", "", result["ai_advice"], ""]
     return "\n".join(lines)
 
 
@@ -131,12 +146,29 @@ def main(argv=None):
     parser.add_argument("--github", metavar="OWNER/REPO", help="Audit a public GitHub repository by name or HTTPS URL")
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
     parser.add_argument("--output", type=Path, help="Write report to a new file (never overwrites)")
-    parser.add_argument("--ollama-model", help="Optional installed local Ollama model name")
+    models=parser.add_mutually_exclusive_group()
+    models.add_argument("--ollama-model", help="Optional installed local Ollama model name")
+    models.add_argument("--openai-model", help="Optional OpenAI model name; public source review only")
+    parser.add_argument("--review-file", action="append", default=[], metavar="PATH", help="Review an explicit repository-relative text file (up to three)")
+    parser.add_argument("--allow-cloud-review", action="store_true", help="Explicitly allow selected public source to be sent to OpenAI; API charges may apply")
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args(argv)
     try:
-        result = remote_result(public_inventory(args.github), VERSION) if args.github else audit(Path(args.repository))
-        if args.ollama_model:
+        if len(set(args.review_file))!=len(args.review_file) or len(args.review_file)>MAX_FILES:
+            raise ValueError("Select up to three distinct files.")
+        if args.openai_model and (not args.github or not args.review_file or not args.allow_cloud_review):
+            raise ValueError("OpenAI review requires --github, --review-file and --allow-cloud-review.")
+        inventory=public_inventory(args.github) if args.github else None
+        result = remote_result(inventory, VERSION) if inventory else audit(Path(args.repository))
+        if args.review_file:
+            files=[(path,public_file(inventory,path) if inventory else local_file(args.repository,path)) for path in args.review_file]
+            result["source_reviews"]=[review(path,source) for path,source in files]
+            if args.ollama_model or args.openai_model:
+                try:
+                    result["ai_advice"]=advise(files,result["source_reviews"],args.ollama_model or args.openai_model,"ollama" if args.ollama_model else "openai",allow_cloud=args.allow_cloud_review,public=bool(inventory))
+                except (OSError,ValueError) as exc:
+                    print(f"AI review unavailable; static report retained: {exc}",file=sys.stderr)
+        elif args.ollama_model:
             try:
                 result["ai_advice"] = local_ai(result, args.ollama_model)
             except (OSError, ValueError) as exc:

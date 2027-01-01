@@ -20,7 +20,13 @@ def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
 
             def api(route):
-                data = {"private": False, "default_branch": "main"} if "/git/trees/" not in route.request.url else {"tree": [{"type": "blob", "path": "README.md"}], "truncated": False}
+                url=route.request.url
+                if "/git/blobs/" in url:
+                    data={"encoding":"base64","content":"IyBUT0RPCg=="}
+                elif "/git/trees/" in url:
+                    data={"tree":[{"type":"blob","path":"README.md","size":7,"sha":"a"*40}],"truncated":False}
+                else:
+                    data={"private":False,"default_branch":"main"}
                 route.fulfill(status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(data))
 
             page.route("https://api.github.com/**", api)
@@ -35,6 +41,10 @@ def main():
             page.locator("#submit").click()
             expect(page.locator('#score')).to_have_text('20', timeout=15000)
             assert page.locator("#result-title").inner_text() == "AmoruccioQ/repo-assistant"
+            page.locator("#review-file").click()
+            expect(page.locator("#source-findings")).to_contain_text("Maintenance marker")
+            draft=page.locator("#source-findings a").get_attribute("href")
+            assert "/issues/new?" in draft
             page.locator("#example").click()
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.locator("html").evaluate("(el) => el.scrollWidth <= window.innerWidth")
