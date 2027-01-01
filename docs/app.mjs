@@ -1,3 +1,4 @@
+import {inspectSecurity,fixedOptions,verifyCandidate} from "./security.mjs";
 import {inspectDependencies,inspectPull} from "./intelligence.mjs";
 import {inspectChanges} from "./changes.mjs";
 import {evaluate,inspect,inspectFile,issueDraft} from "./audit.mjs";
@@ -11,7 +12,7 @@ const setPref=(key,value)=>{try{storage.setItem(key,value);}catch{}};
 let lang=pref("repo-assistant-lang","en")==="ru"?"ru":"en";
 let theme=pref("repo-assistant-theme","system");
 if(!["system","light","dark"].includes(theme))theme="system";
-let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="",intel={dep:null,pr:null};
+let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="",intel={dep:null,pr:null},security=null;
 const T=key=>t(lang,key);
 const local=f=>localizeFinding(lang,f);
 function status(key,extra="",error=false){
@@ -31,7 +32,7 @@ function applyLanguage(){
   $("progress").setAttribute("aria-label",T("readiness"));
   $("language").setAttribute("aria-label",T("language"));
   $("status").textContent=statusKey?T(statusKey)+(statusExtra?" "+statusExtra:""):"";
-  if(current){renderResult();renderSource();renderChanges();renderIntel();}
+  if(current){renderResult();renderSource();renderChanges();renderIntel();renderSecurity();}
   renderHistory();
 }
 function draftLink(result,item,path=null,line=null){
@@ -119,8 +120,44 @@ async function runIntel(kind,request){
   catch(error){if(epoch!==revision)return;intel[kind]={error:error instanceof Error?error.message:"Error"};}
   finally{if(epoch===revision){button.disabled=false;renderIntel();}}
 }
+function renderSecurity(){
+  const box=$("security-result");box.replaceChildren();
+  $("download-security").disabled=!security?.result;
+  const candidatePanel=$("candidate-panel"),select=$("candidate-version"),previous=select.value;
+  candidatePanel.hidden=true;
+  const choices=security?.result?fixedOptions(security.result):[];
+  if(choices.length){
+    candidatePanel.hidden=false;select.replaceChildren();
+    for(const c of choices){const o=element("option",c.ecosystem+" "+c.name+" "+c.version);o.value=JSON.stringify(c);select.append(o);}
+    if(choices.some(c=>JSON.stringify(c)===previous))select.value=previous;
+    const candidate=security.candidate;
+    $("verify-candidate").disabled=!!candidate?.loading;
+    $("candidate-status").textContent=candidate?.loading?T("securityLoading"):candidate?.result?candidate.result.name+" "+candidate.result.version+" · "+(candidate.result.advisories.length?T("securityAdvisories")+": "+candidate.result.advisories.length+(candidate.result.status==="checked"?"":" · "+T("security_"+candidate.result.status)):T("security_"+candidate.result.status)):"";
+  }
+  if(!security)return;
+  if(security.loading){box.append(element("p",T("securityLoading"),"muted"));return;}
+  if(security.error){box.append(element("p",T("securityError"),"muted"));return;}
+  const r=security.result,stats=element("div",undefined,"stats security-stats");
+  const matched=r.packages.filter(p=>p.advisories.length).length;
+  for(const [n,label] of [[r.checked+"/"+r.total_exact,"securityChecked"],[matched,"securityAffected"],[r.skipped_declarations+r.omitted_exact,"securitySkipped"]]){
+    const stat=element("div");stat.append(element("span",String(n),"count"),element("span",T(label)));stats.append(stat);
+  }box.append(stats);
+  if(!r.complete)box.append(element("p",T("securityIncomplete"),"muted"));
+  if(!r.packages.length){box.append(element("p",T("securityEmpty"),"muted"));return;}
+  const filter=$("security-filter").value,list=element("ul",undefined,"security-list");
+  for(const p of r.packages){
+    if(filter==="matches"&&!p.advisories.length||filter==="unknown"&&p.status==="checked")continue;
+    const item=element("li"),head=element("div",undefined,"security-row");
+    head.append(element("strong",p.name+" · "+p.version),element("span",p.ecosystem,"muted"),element("span",p.advisories.length?T("securityAdvisories")+": "+p.advisories.length:T("security_"+p.status),"state-pill "+(p.advisories.length?"fail":"unknown")));item.append(head);
+    for(const a of p.advisories){
+      const row=element("div",undefined,"advisory-row"),link=element("a",a.id,"issue-link");
+      link.href="https://osv.dev/vulnerability/"+encodeURIComponent(a.id);link.target="_blank";link.rel="noopener noreferrer";row.append(link,element("p",T("securityFixed")+": "+(a.fixed_candidates.join(", ")||T("securityNoFix")),"muted"));item.append(row);
+    }list.append(item);
+  }
+  if(!list.children.length)box.append(element("p",T("securityNoResults"),"muted"));else box.append(list);
+}
 function show(result,isSample=false){
-  current=result;sample=isSample;revision++;intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
+  current=result;sample=isSample;revision++;security=null;$("security-panel").hidden=sample||current.historical;$("scan-security").disabled=false;$("security-filter").value="all";renderSecurity();intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
   $("source-panel").hidden=sample||current.historical||!result.candidates?.length;
   $("source-file").replaceChildren();$("source-status").textContent="";
   for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
@@ -193,4 +230,25 @@ $("check-changes").addEventListener("click",async()=>{
 });
 $("review-deps").addEventListener("click",()=>runIntel("dep",inspectDependencies));
 $("review-pr").addEventListener("click",()=>runIntel("pr",r=>inspectPull(r,Number($("pr-number").value))));
+$("scan-security").addEventListener("click",async()=>{
+  if(!current||busy||sample||current.historical)return;
+  const epoch=revision,selected=current;$("scan-security").disabled=true;security={loading:true};renderSecurity();
+  try{const r=await inspectSecurity(selected);if(epoch!==revision)return;security={result:r};}
+  catch{if(epoch!==revision)return;security={error:true};}
+  finally{if(epoch===revision){$("scan-security").disabled=false;renderSecurity();}}
+});
+$("security-filter").addEventListener("change",renderSecurity);
+$("verify-candidate").addEventListener("click",async()=>{
+  if(!security?.result||security.candidate?.loading||busy)return;
+  const selected=security,epoch=revision;let choice;
+  try{choice=JSON.parse($("candidate-version").value);}catch{return;}
+  selected.candidate={loading:true};renderSecurity();
+  try{const result=await verifyCandidate(selected.result,choice);if(epoch!==revision||security!==selected)return;selected.candidate={result};selected.result.candidate_verification=result;}
+  catch{if(epoch!==revision||security!==selected)return;selected.candidate={result:{...choice,status:"unavailable",advisories:[]}};}
+  finally{if(epoch===revision&&security===selected)renderSecurity();}
+});
+$("download-security").addEventListener("click",()=>{
+  if(!security?.result)return;
+  const blob=new Blob([JSON.stringify({repository:current.name,...security.result},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=element("a");a.href=url;a.download="repo-assistant-security.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
 applyTheme();applyLanguage();$("example").click();

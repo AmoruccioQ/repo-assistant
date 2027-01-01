@@ -10,7 +10,7 @@ from pathlib import Path
 from intelligence import audit_dependencies, decode_manifest, classify_changes, MAX_BYTES
 from maintenance import inventory_checks, readiness, improvement_plan
 
-VERSION="0.6.0"
+VERSION="0.7.0"
 MAX_FILES=20000
 MAX_TREE_BYTES=16*1024*1024
 SHA=re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
@@ -84,7 +84,7 @@ def compare_trees(before,after):
     return {"complete":complete,"added":len(b.keys()-a.keys()) if complete else None,"removed":len(a.keys()-b.keys()) if complete else None,"modified":sum(a[p]!=b[p] for p in a.keys()&b.keys()) if complete else None,"old_score":readiness(old),"new_score":readiness(new),"changes":changes,"regressions":regression,"resolved":resolved}
 
 
-def report(root,head="HEAD",base=None,deep=False):
+def report(root,head="HEAD",base=None,deep=False,osv=False):
     root=Path(root).resolve()
     head=commit_sha(root,head)
     base=first_parent(root,head) if base is None else commit_sha(root,base)
@@ -93,7 +93,7 @@ def report(root,head="HEAD",base=None,deep=False):
     before=tracked_tree(root,base) if base else None
     delta=compare_trees(before,after) if before else None
     result={"version":VERSION,"head":head,"base":base,"files":len(after["files"]),"truncated":after["truncated"],"score":readiness(checks),"checks":checks,"plan":improvement_plan(checks),"comparison":delta}
-    if deep:
+    if deep or osv:
         def read_manifest(path):
             oid=after["files"][path][1]
             if not SHA.fullmatch(oid):raise ValueError("Invalid blob SHA.")
@@ -103,6 +103,9 @@ def report(root,head="HEAD",base=None,deep=False):
             a,b=before["files"],after["files"]
             paths=([(p,"removed") for p in a.keys()-b.keys()] if not after["truncated"] else [])+[(p,"added" if p not in a else "modified") for p in b if (p in a and a[p]!=b[p]) or (p not in a and not before["truncated"])]
             result["change_review"]=classify_changes(paths,not before["truncated"] and not after["truncated"])
+    if osv:
+        from security_audit import scan
+        result["security"]=scan(result["dependencies"])
     return result
 
 
@@ -127,6 +130,9 @@ def markdown(r):
     if "dependencies" in r:
         from intelligence import markdown_insights
         lines+=markdown_insights(r["dependencies"],r.get("change_review"))
+    if "security" in r:
+        from security_audit import markdown_osv
+        lines+=markdown_osv(r["security"])
     lines+=["","Tasks are suggestions for human review. No issues were created automatically."]
     return "\n".join(lines)+"\n"
 
@@ -138,11 +144,12 @@ def main(argv=None):
     p.add_argument("--base",help="Exact baseline commit SHA; default: first parent of head")
     p.add_argument("--output-dir",type=Path,required=True,help="New or empty directory for report.md and report.json")
     p.add_argument("--summary",type=Path,help="Optional existing GitHub Actions step summary file")
+    p.add_argument("--osv",action="store_true",help="Opt in to external exact-version OSV queries")
     p.add_argument("--deep",action="store_true",help="Read supported tracked manifests and flag changed-file risks")
     p.add_argument("--fail-on-regression",action="store_true",help="Exit 2 when a confirmed pass-to-fail change is found")
     args=p.parse_args(argv)
     try:
-        r=report(args.repository,args.head,args.base,args.deep)
+        r=report(args.repository,args.head,args.base,args.deep,args.osv)
         args.output_dir.mkdir(parents=True,exist_ok=True)
         paths=[args.output_dir/"report.md",args.output_dir/"report.json"]
         if any(x.exists() or x.is_symlink() for x in paths):raise ValueError("Report files already exist; choose a new directory.")

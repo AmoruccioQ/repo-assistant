@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; style-src 'self'; script-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com https://api.osv.dev; style-src 'self'; script-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Repo Assistant — Repository readiness</title>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.mjs"></script>
 </head>
 <body>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true">R<span>.</span></span><span>Repo Assistant <small>v0.6.0</small></span></div><a href="https://github.com/AmoruccioQ/repo-assistant" data-t="github">Source on GitHub ↗</a><div class="preferences"><label for="language" class="sr-only" data-t="language">Language</label><select id="language" aria-label="Language"><option value="en">EN</option><option value="ru">RU</option></select><label for="theme" class="sr-only" data-t="theme">Theme</label><select id="theme"><option value="system" data-t="system">System</option><option value="light" data-t="light">Light</option><option value="dark" data-t="dark">Dark</option></select></div></header>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true">R<span>.</span></span><span>Repo Assistant <small>v0.7.0</small></span></div><a href="https://github.com/AmoruccioQ/repo-assistant" data-t="github">Source on GitHub ↗</a><div class="preferences"><label for="language" class="sr-only" data-t="language">Language</label><select id="language" aria-label="Language"><option value="en">EN</option><option value="ru">RU</option></select><label for="theme" class="sr-only" data-t="theme">Theme</label><select id="theme"><option value="system" data-t="system">System</option><option value="light" data-t="light">Light</option><option value="dark" data-t="dark">Dark</option></select></div></header>
 <main>
 <section class="intro"><p class="eyebrow" data-t="eyebrow">OPEN SOURCE MAINTENANCE</p><h1 data-t="headline">Is your repository ready for contributors?</h1><p class="lead" data-t="lead">Check the essentials, identify missing maintenance practices, and turn findings into a concrete improvement plan.</p>
 <form id="audit-form"><label for="repo" data-t="repoLabel">Public GitHub repository</label><div class="search"><input id="repo" name="repo" placeholder="owner/repository or GitHub URL" data-placeholder="placeholder" required maxlength="300" autocomplete="off" spellcheck="false"><button id="submit" type="submit" data-t="analyze">Analyze repository <span aria-hidden="true">→</span></button></div></form>
@@ -37,6 +37,13 @@
 <p class="muted" data-t="intelIntro">Review direct dependency declarations and changed-file categories. No vulnerability database lookup or code execution.</p>
 <div class="intel-grid"><div><h4 data-t="depTitle">Dependencies</h4><p class="muted" data-t="depHint">Read supported root package.json and requirements.txt manifests only.</p><button type="button" class="secondary" id="review-deps" data-t="depButton">Review dependencies</button><div id="dep-result" role="status" class="intel-result"></div></div>
 <div><h4 data-t="prTitle">Pull request</h4><label for="pr-number" data-t="prNumber">Pull request number</label><div class="search"><input id="pr-number" type="number" min="1" max="2147483647" inputmode="numeric" placeholder="42"><button id="review-pr" type="button" data-t="prButton">Review PR</button></div><div id="pr-result" role="status" class="intel-result"></div></div></div>
+</section>
+<section id="security-panel" class="panel source-panel" hidden aria-labelledby="security-heading">
+<div class="panel-head"><div><h3 id="security-heading" data-t="securityTitle">Known vulnerabilities · OSV</h3><p class="muted" data-t="securityIntro">Opt in to sending up to 24 exact direct dependency names and versions to OSV.dev. No source code or credentials are sent. Transitive dependencies and unpinned versions are not checked.</p></div></div>
+<div class="security-controls"><button id="scan-security" type="button" data-t="securityScan">Check with OSV →</button><button id="download-security" class="secondary" type="button" disabled data-t="securityDownload">JSON ↓</button><label for="security-filter" class="sr-only" data-t="securityFilter">Filter results</label><select id="security-filter"><option value="all" data-t="securityAll">All versions</option><option value="matches" data-t="securityMatches">Advisory matches</option><option value="unknown" data-t="securityUnknown">Incomplete queries</option></select></div>
+<p class="muted" data-t="securityCaution">An advisory match is not proof of exploitability. No matches do not prove safety. Fixed candidates may be on different release branches; verify and re-scan before upgrading.</p>
+<div id="security-result" aria-live="polite"></div>
+<div id="candidate-panel" hidden><h4 data-t="candidateTitle">Re-check a reported fixed version</h4><div class="search"><select id="candidate-version" aria-label="Candidate version"></select><button type="button" id="verify-candidate" data-t="candidateVerify">Re-check</button></div><p id="candidate-status" role="status" class="muted"></p></div>
 </section>
 <p class="scope" data-t="scope">Scope: the public default-branch file inventory and any file you explicitly select. No code execution or issue creation. Missing entries in incomplete trees are treated as unknown. Optional model-based review is available through the local CLI.</p>
 </section>

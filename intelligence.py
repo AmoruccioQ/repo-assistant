@@ -42,7 +42,11 @@ def parse_manifest(path,text):
             unsupported+=1;return
         kind="direct" if DIRECT.search(spec) else "exact" if pin.fullmatch(spec.strip()) else "range"
         if len(entries)>=MAX_DEPS:unsupported+=1;return
-        entries.append(dict(name=name,scope=scope,kind=kind))
+        entry=dict(name=name,scope=scope,kind=kind)
+        if kind=="exact":
+            entry["version"]=re.sub(r"^==\s*","",spec.strip())
+            entry["ecosystem"]="npm" if path=="package.json" else "PyPI"
+        entries.append(entry)
     if path=="package.json":
         obj=json.loads(text)
         if not isinstance(obj,dict):raise ValueError("Manifest must be an object.")

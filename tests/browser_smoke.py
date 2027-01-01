@@ -22,7 +22,7 @@ def main():
 
             def api(route):
                 url=route.request.url
-                manifest=b'{"dependencies":{"demo":"^1.0.0"}}'
+                manifest=b'{"dependencies":{"demo":"^1.0.0","pinned":"1.0.0"}}'
                 if "/pulls/42/files?" in url:
                     data=[{"filename":".github/workflows/demo.yml","status":"modified"},{"filename":"src/a.py","status":"modified"}]
                 elif "/pulls/42" in url:
@@ -44,7 +44,13 @@ def main():
                     data={"private":False,"default_branch":"main"}
                 route.fulfill(status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(data))
 
+            def osv(route):
+                body=route.request.post_data_json
+                assert body["package"]=={"name":"pinned","ecosystem":"npm"}
+                data={"vulns":[{"id":"OSV-TEST-1","affected":[{"package":{"name":"pinned","ecosystem":"npm"},"ranges":[{"type":"SEMVER","events":[{"fixed":"1.2.3"}]}]}]}]} if body["version"]=="1.0.0" else {}
+                route.fulfill(status=200,content_type="application/json",headers={"Access-Control-Allow-Origin":"*"},body=json.dumps(data))
             page.route("https://api.github.com/**", api)
+            page.route("https://api.osv.dev/**",osv)
             page.goto(f"http://127.0.0.1:{server.server_port}")
             expect(page.locator('#score')).to_have_text('65')
             page.locator("#filter").select_option("fail")
@@ -63,6 +69,17 @@ def main():
             page.locator("#review-deps").click()
             expect(page.locator("#dep-result")).to_contain_text("Review unpinned version")
             expect(page.locator("#dep-result")).to_contain_text("demo")
+            page.locator("#scan-security").click()
+            expect(page.locator("#security-result")).to_contain_text("OSV-TEST-1")
+            expect(page.locator("#security-result")).to_contain_text("1.2.3")
+            page.locator("#verify-candidate").click()
+            expect(page.locator("#candidate-status")).to_contain_text("No returned matches")
+            with page.expect_download() as security_download:
+                page.locator("#download-security").click()
+            assert security_download.value.suggested_filename=="repo-assistant-security.json"
+            page.locator("#security-filter").select_option("unknown")
+            expect(page.locator("#security-result")).to_contain_text("No results for this filter")
+            page.locator("#security-filter").select_option("all")
             page.locator("#pr-number").fill("42")
             page.locator("#review-pr").click()
             expect(page.locator("#pr-result")).to_contain_text("Review workflow changes")
@@ -75,6 +92,7 @@ def main():
             page.locator("#language").select_option("ru")
             expect(page.locator("#changes-result")).to_contain_text("Удалено")
             expect(page.locator("#dep-result")).to_contain_text("Проверить диапазон версий")
+            expect(page.locator("#security-result")).to_contain_text("Версии с исправлениями")
             expect(page.locator("#pr-result")).to_contain_text("Проверить изменения workflow")
             page.locator("#language").select_option("en")
             page.set_viewport_size({"width":1280,"height":960})

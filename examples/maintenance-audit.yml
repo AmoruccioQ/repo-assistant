@@ -25,6 +25,7 @@ jobs:
         uses: AmoruccioQ/repo-assistant@REPLACE_WITH_FULL_COMMIT_SHA
         with:
           deep: true
+          # osv: true  # Opt in to sending exact names and versions to OSV.dev
       - uses: actions/upload-artifact@v4
         if: always() && steps.audit.outputs.report-dir != ''
         with:

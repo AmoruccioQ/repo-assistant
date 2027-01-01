@@ -2,9 +2,26 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.6.0. Contributions and feedback are welcome.
+**Status:** experimental v0.7.0. Contributions and feedback are welcome.
 
-## What's new in v0.6.0
+## What's new in v0.7.0
+
+- **Known-vulnerability lookup** using the [OSV API](https://google.github.io/osv.dev/post-v1-query/): explicitly opt in to querying up to 24 distinct exact direct npm/PyPI versions from root package.json and requirements.txt.
+- Security dashboard with checked/omitted version counts, advisory links, filters, reported fixed-version candidates and a candidate re-check. Export a standalone JSON report; no result is a declaration of repository safety.
+- CLI and reusable Action support opt-in OSV queries; existing automatic audits remain offline by default. Only package names, ecosystems and versions are sent, which may include private package identifiers when used locally. No raw manifest text, credentials or source code is sent to OSV.
+- Expanded selected-file security heuristics: Python AST rules for pickle, YAML loader, temporary-file creation and TLS context; limited line-based JavaScript/Python checks in the browser.
+
+```bash
+python repo_assistant.py . --osv
+python repo_assistant.py --github OWNER/REPO --osv --format json
+python automation.py --repository . --output-dir ./audit-output --osv
+# After choosing an actual candidate shown in the report:
+python repo_assistant.py --github OWNER/REPO --osv --osv-verify npm PACKAGE VERSION
+```
+
+For the [workflow template](examples/maintenance-audit.yml), set osv: true only if you explicitly consent to external lookup. The --osv flag implicitly enables supported manifest inspection. OSV only covers submitted exact direct versions: ranges, environments, lockfile contents and transitive dependencies are not resolved. Responses exceeding the limit, timeouts, malformed records and pagination are marked unavailable or partial; no absence-based safety conclusion. A returned fixed event can refer to another release branch; select an appropriate version after reviewing the advisory and release notes, then re-check it. No installation or automatic code changes occur. Read [TESTING.md](TESTING.md) for live verification details.
+
+## Previous: v0.6.0
 
 - Dependency hygiene review for root `package.json` and `requirements.txt` in the [dashboard](https://amoruccioq.github.io/repo-assistant/) and CLI. Distinguishes exact pins, ranges and direct sources; checks conventional JavaScript lockfile presence. Raw specifications/URLs are not included in reports.
 - Public pull request review by number: first 100 changed-file entries, priority-ranked workflow/dependency/test/removal observations; patch contents are not displayed or passed to models. Renames are classified by destination; an incomplete response suppresses absence-based findings.
@@ -17,7 +34,7 @@ python repo_assistant.py --github OWNER/REPO --dependency-audit --pull-request 4
 python automation.py --repository . --output-dir ./audit-output --deep
 ```
 
-The dependency review reads only supported root manifests, up to 128 KiB per file and 500 declarations per manifest. It does not resolve dependency graphs, lockfile contents, conditional requirements or included files, and does not query a vulnerability database. Version pinning is a reproducibility signal, not a security guarantee. The PR review reads public GitHub API metadata (the API can include patches, which are discarded); it is not a diff-level source review. Results are session-only in the browser, not stored or included in existing snapshot exports. CLI and Action exports include the new sections. No credentials, installs, issue creation, source execution or automatic fixes are required.
+The dependency review reads only supported root manifests, up to 128 KiB per file and 500 declarations per manifest. The v0.6.0 dependency hygiene mode does not resolve dependency graphs, lockfile contents, conditional requirements or included files, and does not query a vulnerability database (use the new opt-in OSV mode). Version pinning is a reproducibility signal, not a security guarantee. The PR review reads public GitHub API metadata (the API can include patches, which are discarded); it is not a diff-level source review. Results are session-only in the browser, not stored or included in existing snapshot exports. CLI and Action exports include the new sections. No credentials, installs, issue creation, source execution or automatic fixes are required.
 
 ## Previous: v0.5.0
 

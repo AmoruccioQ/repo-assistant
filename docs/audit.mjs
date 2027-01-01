@@ -75,10 +75,15 @@ export function eligible(path) {
 }
 export function reviewText(path,text){
   const lines=text.split(/\r?\n/);if(lines.at(-1)==="")lines.pop();
-  const findings=[];
-  const add=(code,line,title,detail)=>{if(findings.length<30)findings.push({code,line,title,detail});};
+  const findings=[],security=[];
+  const add=(code,line,title,detail)=>{const target=code.startsWith("SEC-")?security:findings;if(target.length<30)target.push({code,line,title,detail});};
   if(!text.trim())add("SRC-001",1,"Empty file","Verify whether the empty file is intentional.");
   lines.forEach((line,i)=>{
+    const js=/\.(js|mjs|ts|jsx|tsx)$/i.test(path),py=/\.py$/i.test(path);
+    if(js&&/^\s*(?:(?:const|let|var)\s+\w+\s*=\s*|return\s+)?(?:eval\s*\(|new\s+Function\s*\()/.test(line))add("SEC-001",i+1,"Review dynamic code execution","If input is untrusted, dynamic evaluation can be risky. Prefer explicit parsing or a restricted operation.");
+    if(js&&/^\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\.innerHTML\s*=/.test(line))add("SEC-008",i+1,"Review HTML injection sink","Check whether untrusted values can reach HTML insertion. Prefer textContent for plain text or a vetted sanitizer.");
+    if(py&&/^\s*(?:(?:\w+)\s*=\s*|return\s+)?(?:eval|exec)\s*\(/.test(line))add("SEC-001",i+1,"Review dynamic code execution","If input is untrusted, dynamic evaluation can be risky. Prefer explicit parsing or a restricted operation.");
+    if(py&&/^\s*(?:[\w.]+\s*=\s*)?(?:pickle\.loads?\s*\()/.test(line))add("SEC-004",i+1,"Review pickle deserialization","Never deserialize untrusted pickle data; consider a non-executing data format.");
     if(/^\s*(#|\/\/|\/\*|\*|<!--)/.test(line)&&/\b(TODO|FIXME|HACK|XXX)\b/.test(line))add("SRC-002",i+1,"Maintenance marker","Review this TODO/FIXME/HACK/XXX comment; it may be intentional.");
     if(line.length>200)add("SRC-003",i+1,"Very long line","Consider formatting for readability; generated or data-heavy lines may be intentional.");
     if(/\.py$/i.test(path)&&/^\s*except\s*:\s*(#.*)?$/.test(line))add("SRC-004",i+1,"Bare except clause","Consider catching a more specific exception; deliberate catch-all handling may be valid.");
@@ -88,7 +93,8 @@ export function reviewText(path,text){
     if(/\.py$/i.test(path)&&/^\s*except(?:\s+[^:]+)?\s*:\s*(#.*)?$/.test(line)&&/^\s+pass\s*(#.*)?$/.test(lines[i+1]||"")&&(lines[i+1]||"").match(/^\s*/)[0].length>line.match(/^\s*/)[0].length)add("SRC-007",i+1,"Empty exception handler","Check whether intentionally ignoring this exception needs an explanation or handling.");
 
   });
-  return {path,lines:lines.length,findings,limit_reached:findings.length===30};
+  const selected=[...security,...findings].slice(0,30).sort((a,b)=>a.line-b.line||a.code.localeCompare(b.code));
+  return {path,lines:lines.length,findings:selected,limit_reached:security.length+findings.length>=30};
 }
 export async function inspectFile(result,path,fetcher=fetch){
   const entry=result.candidates?.find(x=>x.path===path);

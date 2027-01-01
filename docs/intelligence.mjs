@@ -10,7 +10,8 @@ export function parseManifest(path,text){
   const entries=[];let unsupported=0;
   const add=(name,spec,scope,pattern,pin)=>{
     if(typeof name!=="string"||!pattern.test(name)||typeof spec!=="string"||spec.length>4096||entries.length>=500){unsupported++;return;}
-    entries.push({name,scope,kind:direct.test(spec)?"direct":pin.test(spec.trim())?"exact":"range"});
+    const kind=direct.test(spec)?"direct":pin.test(spec.trim())?"exact":"range";
+    entries.push({name,scope,kind,...(kind==="exact"?{version:spec.trim().replace(/^==\s*/,""),ecosystem:path==="package.json"?"npm":"PyPI"}:{})});
   };
   if(path==="package.json"){
     const obj=JSON.parse(text);

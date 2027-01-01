@@ -78,3 +78,41 @@ test("oversized and invalid manifests do not yield false complete results",async
   const entries=Object.fromEntries(Array.from({length:510},(_,i)=>["a"+i,"*"]));
   assert.equal(parseManifest("package.json",JSON.stringify({dependencies:entries})).unsupported,10);
 });
+
+test("OSV opt-in query candidates dedupe and omit ranges and URLs",async()=>{
+  const {candidates,scan,verifyCandidate}=await import("../docs/security.mjs");
+  const {parseManifest}=await import("../docs/intelligence.mjs");
+  const entries=parseManifest("package.json",JSON.stringify({dependencies:{demo:"1.0.0",range:"^1",url:"https://user:secret@example.invalid/a"},devDependencies:{demo:"1.0.0"}})).entries;
+  const deps={complete:true,manifests:[{entries}]};
+  assert.deepEqual(candidates(deps),{selected:[{ecosystem:"npm",name:"demo",version:"1.0.0"}],skipped:2,total:1});
+  const raw={vulns:[{id:"OSV-TEST-1",affected:[{package:{ecosystem:"npm",name:"demo"},ranges:[{type:"SEMVER",events:[{fixed:"1.2.3"}]}]},{package:{ecosystem:"npm",name:"other"},ranges:[{type:"SEMVER",events:[{fixed:"9.9.9"}]}]}]}]};
+  const result=await scan(deps,async p=>{assert.equal(p.version,"1.0.0");return raw;});
+  assert.deepEqual(result.packages[0].advisories,[{id:"OSV-TEST-1",fixed_candidates:["1.2.3"]}]);
+  assert.equal(result.complete,false);
+  const verified=await verifyCandidate(result,{ecosystem:"npm",name:"demo",version:"1.2.3"},async p=>{assert.equal(p.version,"1.2.3");return {};});
+  assert.equal(verified.status,"checked");
+  await assert.rejects(()=>verifyCandidate(result,{ecosystem:"npm",name:"demo",version:"9.9.9"},async()=>({})),/Candidate/);
+});
+test("OSV caps and partial failures preserve unknown coverage",async()=>{
+  const {scan,summarize}=await import("../docs/security.mjs");
+  const entries=Array.from({length:30},(_,i)=>({name:"a"+i,kind:"exact",ecosystem:"npm",version:"1.0.0"}));
+  const result=await scan({complete:true,manifests:[{entries}]},async p=>{if(p.name==="a0")throw Error("offline");return {};});
+  assert.equal(result.checked,23);assert.equal(result.omitted_exact,6);assert.equal(result.complete,false);
+  assert.equal(summarize(entries[0],{vulns:[{id:"<script>"}],next_page_token:"a"}).status,"partial");
+  assert.throws(()=>summarize(entries[0],{error:"bad"}));
+});
+test("OSV POST sends only package and version",async()=>{
+  const {queryOSV}=await import("../docs/security.mjs");
+  const result=await queryOSV({ecosystem:"PyPI",name:"jinja2",version:"2.4.1"},async (url,options)=>{
+    assert.equal(url,"https://api.osv.dev/v1/query");assert.equal(options.credentials,"omit");assert.equal(options.redirect,"error");
+    assert.deepEqual(JSON.parse(options.body),{package:{name:"jinja2",ecosystem:"PyPI"},version:"2.4.1"});
+    return new Response("{}");
+  });
+  assert.deepEqual(result,{});
+});
+test("source review prioritizes security hints over maintenance markers",()=>{
+  const result=reviewText("src/file.js","// TODO\n".repeat(35)+"eval(input);\nnode.innerHTML = input;");
+  assert.equal(result.findings.length,30);
+  assert.ok(result.findings.some(f=>f.code==="SEC-001"));
+  assert.ok(result.findings.some(f=>f.code==="SEC-008"));
+});

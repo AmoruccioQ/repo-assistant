@@ -16,9 +16,10 @@ from github_public import public_inventory, NoRedirect
 
 from source_review import local_file, public_file, review, MAX_FILES
 from review_ai import advise
+from security_audit import scan as scan_osv, markdown_osv, verify_candidate
 from intelligence import audit_dependencies, local_manifest, public_manifest, pull_review, markdown_insights
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 SKIP = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".cache"}
 DOC_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)")
 MAX_DOC_BYTES = 256 * 1024
@@ -138,6 +139,7 @@ def markdown(result: dict) -> str:
             lines.append("")
     if "dependencies" in result or "pull_request" in result:
         lines += markdown_insights(result.get("dependencies"),result.get("pull_request"))
+    if "security" in result:lines+=markdown_osv(result["security"])
     if "ai_advice" in result:
         lines += ["## AI suggestions (unverified; review before acting)", "", result["ai_advice"], ""]
     return "\n".join(lines)
@@ -155,10 +157,14 @@ def main(argv=None):
     parser.add_argument("--review-file", action="append", default=[], metavar="PATH", help="Review an explicit repository-relative text file (up to three)")
     parser.add_argument("--allow-cloud-review", action="store_true", help="Explicitly allow selected public source to be sent to OpenAI; API charges may apply")
     parser.add_argument("--dependency-audit", action="store_true", help="Read root package.json and requirements.txt; inspect declared dependency hygiene")
+    parser.add_argument("--osv", action="store_true", help="Opt in: send up to 24 exact direct package names and versions to OSV.dev; may include private package names")
+    parser.add_argument("--osv-verify", nargs=3, metavar=("ECOSYSTEM","NAME","VERSION"), help="With --osv, re-query a fixed candidate returned for the same package")
     parser.add_argument("--pull-request", type=int, metavar="NUMBER", help="Review changed-file metadata for a public GitHub pull request")
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args(argv)
     try:
+        if args.osv_verify and not args.osv:raise ValueError("--osv-verify requires --osv.")
+        if args.osv:args.dependency_audit=True
         if len(set(args.review_file))!=len(args.review_file) or len(args.review_file)>MAX_FILES:
             raise ValueError("Select up to three distinct files.")
         if args.openai_model and (not args.github or not args.review_file or not args.allow_cloud_review):
@@ -168,6 +174,8 @@ def main(argv=None):
         result = remote_result(inventory, VERSION) if inventory else audit(Path(args.repository),include_paths=args.dependency_audit)
         if args.dependency_audit:
             result["dependencies"]=audit_dependencies(inventory["paths"] if inventory else result["_paths"],lambda path:public_manifest(inventory,path) if inventory else local_manifest(args.repository,path),inventory["truncated"] if inventory else result["_truncated"])
+        if args.osv:result["security"]=scan_osv(result["dependencies"])
+        if args.osv_verify:result["security"]["candidate_verification"]=verify_candidate(result["security"],*args.osv_verify)
         result.pop("_paths",None);result.pop("_truncated",None)
         if args.pull_request is not None:
             result["pull_request"]=pull_review(inventory["name"],args.pull_request)

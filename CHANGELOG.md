@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 — 2027-01-02
+
+- Add opt-in exact direct dependency OSV lookup, fixed candidate re-check and coverage reporting.
+- Add bilingual security panel, advisory filters and separate JSON export.
+- Add CLI and reusable Action opt-in support; existing scheduled audits remain offline.
+- Expand Python AST and browser line-based source observations.
+- Add deterministic tests and live public repository verification.
+
 ## 0.6.0 — 2027-01-01
 
 - Add opt-in direct dependency hygiene and public pull request changed-file review.

@@ -68,10 +68,11 @@ def public_file(inventory, path, fetch=request_json):
 
 
 def review(path, text):
-    findings=[]
+    findings=[];security=[]
     def add(code, line, title, detail):
-        if len(findings)<30:
-            findings.append({"code":code,"line":line,"title":title,"detail":detail})
+        target=security if code.startswith("SEC-") else findings
+        if len(target)<30:
+            target.append({"code":code,"line":line,"title":title,"detail":detail})
     if not text.strip():
         add("SRC-001",1,"Empty file","Verify whether the empty file is intentional.")
     lines=text.splitlines()
@@ -92,8 +93,31 @@ def review(path, text):
     if path.lower().endswith(".py"):
         try:
             tree=ast.parse(text, filename="<selected-file>")
+            aliases={}
+            for node in ast.walk(tree):
+                if isinstance(node,ast.Import):
+                    for a in node.names:
+                        if a.name in ("pickle","yaml","tempfile","ssl"):aliases[a.asname or a.name]=a.name
+                elif isinstance(node,ast.ImportFrom) and node.level==0 and node.module in ("pickle","yaml","tempfile","ssl"):
+                    for a in node.names:
+                        if a.name!="*":aliases[a.asname or a.name]=node.module+"."+a.name
+            def qualified(node):
+                if isinstance(node,ast.Name):return aliases.get(node.id,node.id)
+                if isinstance(node,ast.Attribute):return qualified(node.value)+"."+node.attr
+                return ""
             for node in ast.walk(tree):
                 if not isinstance(node,ast.Call):continue
+                qual=qualified(node.func)
+                if qual in ("pickle.load","pickle.loads"):
+                    add("SEC-004",node.lineno,"Review pickle deserialization","Never deserialize untrusted pickle data; consider a non-executing data format.")
+                if qual=="yaml.load":
+                    loader=next((qualified(k.value) for k in node.keywords if k.arg=="Loader"),qualified(node.args[1]) if len(node.args)>1 else "")
+                    if loader not in ("yaml.SafeLoader","yaml.CSafeLoader"):
+                        add("SEC-005",node.lineno,"Review YAML loader","Verify loader safety for untrusted documents; prefer safe_load where appropriate.")
+                if qual=="tempfile.mktemp":
+                    add("SEC-006",node.lineno,"Review temporary-file creation","Prefer an atomic temporary-file API; name-only creation can introduce a race.")
+                if qual=="ssl._create_unverified_context":
+                    add("SEC-007",node.lineno,"Review unverified TLS context","Use certificate verification unless an explicitly justified, isolated test requires otherwise.")
                 name=node.func.id if isinstance(node.func,ast.Name) else node.func.attr if isinstance(node.func,ast.Attribute) else ""
                 if isinstance(node.func,ast.Name) and name in ("eval","exec"):
                     add("SEC-001",node.lineno,"Review dynamic code execution","If input is untrusted, dynamic evaluation can be risky. Prefer explicit parsing or a restricted operation.")
@@ -109,4 +133,5 @@ def review(path, text):
         except (RecursionError,ValueError,MemoryError):
             pass
 
-    return {"path":path,"lines":len(text.splitlines()),"findings":findings,"limit_reached":len(findings)==30}
+    selected=sorted((security+findings)[:30],key=lambda f:(f["line"],f["code"]))
+    return {"path":path,"lines":len(text.splitlines()),"findings":selected,"limit_reached":len(security)+len(findings)>=30}
