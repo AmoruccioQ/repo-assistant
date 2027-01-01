@@ -38,7 +38,7 @@ export function evaluate(paths, truncated = false) {
   return {checks,score:checks.some(c=>c.status==="unknown")?null:checks.filter(c=>c.status==="pass").reduce((sum,c)=>sum+c.weight,0),plan:checks.filter(c=>c.status==="fail").sort((a,b)=>b.weight-a.weight||a.code.localeCompare(b.code))};
 }
 
-async function json(path, fetcher) {
+export async function json(path, fetcher) {
   const response = await fetcher("https://api.github.com" + path, {headers:{Accept:"application/vnd.github+json"}, credentials:"omit",redirect:"error",signal:AbortSignal.timeout(20000)});
   if (!response.ok) {
     if (response.status === 404) throw Error("Repository not found or not public.");

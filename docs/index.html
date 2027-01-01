@@ -10,7 +10,7 @@
 <script type="module" src="app.mjs"></script>
 </head>
 <body>
-<header class="top"><div class="brand"><span class="mark" aria-hidden="true">R<span>.</span></span><span>Repo Assistant <small>v0.4.0</small></span></div><a href="https://github.com/AmoruccioQ/repo-assistant" data-t="github">Source on GitHub ↗</a><div class="preferences"><label for="language" class="sr-only" data-t="language">Language</label><select id="language" aria-label="Language"><option value="en">EN</option><option value="ru">RU</option></select><label for="theme" class="sr-only" data-t="theme">Theme</label><select id="theme"><option value="system" data-t="system">System</option><option value="light" data-t="light">Light</option><option value="dark" data-t="dark">Dark</option></select></div></header>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true">R<span>.</span></span><span>Repo Assistant <small>v0.5.0</small></span></div><a href="https://github.com/AmoruccioQ/repo-assistant" data-t="github">Source on GitHub ↗</a><div class="preferences"><label for="language" class="sr-only" data-t="language">Language</label><select id="language" aria-label="Language"><option value="en">EN</option><option value="ru">RU</option></select><label for="theme" class="sr-only" data-t="theme">Theme</label><select id="theme"><option value="system" data-t="system">System</option><option value="light" data-t="light">Light</option><option value="dark" data-t="dark">Dark</option></select></div></header>
 <main>
 <section class="intro"><p class="eyebrow" data-t="eyebrow">OPEN SOURCE MAINTENANCE</p><h1 data-t="headline">Is your repository ready for contributors?</h1><p class="lead" data-t="lead">Check the essentials, identify missing maintenance practices, and turn findings into a concrete improvement plan.</p>
 <form id="audit-form"><label for="repo" data-t="repoLabel">Public GitHub repository</label><div class="search"><input id="repo" name="repo" placeholder="owner/repository or GitHub URL" data-placeholder="placeholder" required maxlength="300" autocomplete="off" spellcheck="false"><button id="submit" type="submit" data-t="analyze">Analyze repository <span aria-hidden="true">→</span></button></div></form>
@@ -26,12 +26,19 @@
 <p id="source-status" role="status" aria-live="polite" class="muted"></p><ul id="source-findings" class="checks"></ul>
 <p class="muted" data-t="sourceCaution">Findings are heuristics, not verified bugs. Issue links open a draft for you to review and submit yourself.</p>
 </section>
+<section id="changes-panel" class="panel source-panel" hidden aria-labelledby="changes-heading">
+<h3 id="changes-heading" data-t="changesHeading">Latest commit changes</h3>
+<p class="muted" data-t="changesIntro">Compare the current default-branch commit with its first parent without downloading source files.</p>
+<button type="button" id="check-changes" data-t="checkChanges">Check latest changes →</button>
+<p id="changes-status" role="status" class="muted"></p><div id="changes-result" aria-live="polite"></div>
+</section>
 <p class="scope" data-t="scope">Scope: the public default-branch file inventory and any file you explicitly select. No code execution or issue creation. Missing entries in incomplete trees are treated as unknown. Optional model-based review is available through the local CLI.</p>
 </section>
 <section class="workspace-grid" aria-label="Audit workspace">
 <article class="panel history-panel"><div class="panel-head"><div><h3 data-t="history">Audit history</h3><p class="muted" data-t="localHistory">On this device · up to 20 entries · no file contents</p></div><button type="button" class="secondary" id="clear-history" data-t="clear">Clear</button></div><ul id="history-list" class="history-list"></ul><p id="history-status" role="status" class="muted"></p></article>
 <article class="panel compare-panel"><h3 data-t="compare">Compare audits</h3><p class="muted" data-t="compareHint">Choose two saved audits. Compare maintenance file presence, not code quality.</p><div class="compare-selects"><div><label for="compare-a" data-t="first">First audit</label><select id="compare-a"></select></div><div><label for="compare-b" data-t="second">Second audit</label><select id="compare-b"></select></div></div><div id="comparison" aria-live="polite"></div></article>
 </section>
+<section class="panel source-panel"><h3 data-t="automationHeading">Automate maintenance audits</h3><p class="muted" data-t="automationIntro">Use the reusable GitHub Action to check changes on pushes and a weekly schedule, with Markdown and JSON reports. No API key or automatic issue creation.</p><a href="https://github.com/AmoruccioQ/repo-assistant/blob/main/examples/maintenance-audit.yml" data-t="automationLink">View workflow template ↗</a></section>
 </main>
 <footer><span data-t="footer">MIT-licensed · No API key required</span><a href="https://github.com/AmoruccioQ/repo-assistant/issues" data-t="feedback">Report an issue ↗</a></footer>
 </body></html>

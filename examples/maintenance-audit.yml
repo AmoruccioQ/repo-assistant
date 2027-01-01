@@ -1,0 +1,31 @@
+# Copy into .github/workflows/maintenance-audit.yml in your repository.
+# Replace REPLACE_WITH_FULL_COMMIT_SHA with a reviewed commit of Repo Assistant.
+name: Maintenance audit
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: audit
+        uses: AmoruccioQ/repo-assistant@REPLACE_WITH_FULL_COMMIT_SHA
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.audit.outputs.report-dir != ''
+        with:
+          name: maintenance-report
+          path: ${{ steps.audit.outputs.report-dir }}
+          retention-days: 14

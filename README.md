@@ -2,9 +2,25 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.4.0. Contributions and feedback are welcome.
+**Status:** experimental v0.5.0. Contributions and feedback are welcome.
 
-## What's new in v0.4.0
+## What's new in v0.5.0
+
+- [Live dashboard](https://amoruccioq.github.io/repo-assistant/): compare the latest default-branch commit against its first parent, with added/removed/modified file counts, score changes and draft issues for confirmed regressions.
+- Reusable GitHub Action and [workflow template](examples/maintenance-audit.yml): run on pushes, weekly or manually. Pin the action to a reviewed full commit SHA and install it in your own repository.
+- Markdown and JSON artifacts, a GitHub Actions job summary and optional failure on confirmed checklist regressions. No source contents are read or executed by this audit.
+
+### Automated audit
+
+Requires Git and Python 3.10+. Run the following in a Git checkout (use a new or empty report directory):
+
+```bash
+python automation.py --repository . --output-dir ./audit-output
+```
+
+By default, compares HEAD with its first parent. Use `--base` and `--head` with full commit SHAs for another range; a shallow checkout must contain both commits. Set `--fail-on-regression` to exit 2 for a confirmed present-to-missing criterion. A weekly scheduled run checks the latest commit, not the entire week; GitHub schedules may be delayed or disabled. Incomplete inventories do not produce definitive file counts or missing-file claims. File renames count as removal and addition; executable-mode changes count as modifications. This is a checklist, not a security or full code review.
+
+## Previous: v0.4.0
 
 - English and Russian dashboard with persisted light, dark or system theme.
 - Up to 20 live audit snapshots stored in your device's browser; no source contents, file paths or tokens are stored. Clear history at any time. Browser storage may be unavailable or removed.

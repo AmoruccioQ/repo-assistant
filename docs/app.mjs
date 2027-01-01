@@ -1,3 +1,4 @@
+import {inspectChanges} from "./changes.mjs";
 import {evaluate,inspect,inspectFile,issueDraft} from "./audit.mjs";
 import {t,localizeFinding,formatDate} from "./i18n.mjs";
 import {snapshot,restore,readHistory,saveHistory,compare,exportReport,HISTORY_LIMIT} from "./workspace.mjs";
@@ -9,7 +10,7 @@ const setPref=(key,value)=>{try{storage.setItem(key,value);}catch{}};
 let lang=pref("repo-assistant-lang","en")==="ru"?"ru":"en";
 let theme=pref("repo-assistant-theme","system");
 if(!["system","light","dark"].includes(theme))theme="system";
-let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false;
+let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="";
 const T=key=>t(lang,key);
 const local=f=>localizeFinding(lang,f);
 function status(key,extra="",error=false){
@@ -29,7 +30,7 @@ function applyLanguage(){
   $("progress").setAttribute("aria-label",T("readiness"));
   $("language").setAttribute("aria-label",T("language"));
   $("status").textContent=statusKey?T(statusKey)+(statusExtra?" "+statusExtra:""):"";
-  if(current){renderResult();renderSource();}
+  if(current){renderResult();renderSource();renderChanges();}
   renderHistory();
 }
 function draftLink(result,item,path=null,line=null){
@@ -71,8 +72,24 @@ function renderSource(){
   for(const original of r.findings){const f=local(original),row=element("li"),content=element("div");content.append(element("p",T("line")+" "+f.line+" · "+f.title,"check-title"),element("p",f.detail,"check-detail"),draftLink(current,original,r.path,f.line));row.append(indicator("fail"),content);list.append(row);}
   if(!r.findings.length)list.append(element("li",T("noFindings")));
 }
+function renderChanges(){
+  const box=$("changes-result");box.replaceChildren();
+  $("changes-status").textContent=changesKey?T(changesKey)+(changesExtra?" "+changesExtra:""):"";
+  if(!changes)return;
+  if(!changes.base){box.append(element("p",T("firstCommit")));return;}
+  box.append(element("p",changes.base.slice(0,7)+" → "+changes.head.slice(0,7),"muted"));
+  if(changes.counts){
+    const stats=element("div",undefined,"stats");
+    for(const key of ["added","removed","modified"]){const item=element("div");item.append(element("span",String(changes.counts[key]),"count"),element("span",T(key)));stats.append(item);}box.append(stats);
+  }else box.append(element("p",T("unknownCounts"),"muted"));
+  const score=n=>n===null?"—":n+"/100";
+  box.append(element("p",T("readiness")+": "+score(changes.beforeScore)+" → "+score(changes.afterScore)));
+  const list=element("ul",undefined,"checks");
+  for(const c of changes.changes){const row=element("li"),content=element("div");content.append(element("p",local(c).action,"check-title"),element("p",T(c.before)+" → "+T(c.status),"check-detail"));if(c.before==="pass"&&c.status==="fail")content.append(draftLink(current,c));row.append(indicator(c.status),content);list.append(row);}
+  if(!changes.changes.length)box.append(element("p",T("unchangedChecks"),"muted"));else box.append(list);
+}
 function show(result,isSample=false){
-  current=result;sample=isSample;revision++;sourceKey="";sourceExtra="";
+  current=result;sample=isSample;revision++;sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
   $("source-panel").hidden=sample||current.historical||!result.candidates?.length;
   $("source-file").replaceChildren();$("source-status").textContent="";
   for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
@@ -135,5 +152,12 @@ $("review-file").addEventListener("click",async()=>{
   try{const r=await inspectFile(selected,$("source-file").value);if(epoch!==revision)return;selected.sourceReview=r;renderSource();}
   catch(error){if(epoch===revision)sourceStatus("fileError",error instanceof Error?error.message:"");}
   finally{if(epoch===revision)$("review-file").disabled=false;}
+});
+$("check-changes").addEventListener("click",async()=>{
+  if(!current||busy||sample||current.historical)return;
+  const selected=current,epoch=revision;$("check-changes").disabled=true;changes=null;changesKey="changesFetching";changesExtra="";renderChanges();
+  try{const result=await inspectChanges(selected);if(epoch!==revision)return;changes=result;changesKey="";}
+  catch(error){if(epoch!==revision)return;changesKey="changesError";changesExtra=error instanceof Error?error.message:"";}
+  finally{if(epoch===revision){$("check-changes").disabled=false;renderChanges();}}
 });
 applyTheme();applyLanguage();$("example").click();

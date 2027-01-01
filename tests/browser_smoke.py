@@ -23,10 +23,15 @@ def main():
                 url=route.request.url
                 if "/git/blobs/" in url:
                     data={"encoding":"base64","content":"IyBUT0RPCg=="}
+                elif "/git/ref/heads/" in url:
+                    data={"object":{"type":"commit","sha":"a"*40}}
+                elif "/git/commits/" in url:
+                    head=url.endswith("a"*40)
+                    data={"parents":[{"sha":"b"*40}] if head else [],"tree":{"sha":("c" if head else "d")*40}}
                 elif "/git/trees/" in url:
-                    data={"tree":[{"type":"blob","path":"README.md","size":7,"sha":"a"*40}],"truncated":False}
-                    if "/other/repo/" in url:
-                        data["tree"].append({"type":"blob","path":"LICENSE","size":3,"sha":"b"*40})
+                    data={"tree":[{"type":"blob","mode":"100644","path":"README.md","size":7,"sha":"a"*40}],"truncated":False}
+                    if "/other/repo/" in url or "d"*40 in url:
+                        data["tree"].append({"type":"blob","mode":"100644","path":"LICENSE","size":3,"sha":"b"*40})
                 else:
                     data={"private":False,"default_branch":"main"}
                 route.fulfill(status=200, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps(data))
@@ -47,6 +52,15 @@ def main():
             expect(page.locator("#source-findings")).to_contain_text("Maintenance marker")
             draft=page.locator("#source-findings a").get_attribute("href")
             assert "/issues/new?" in draft
+            page.locator("#check-changes").click()
+            expect(page.locator("#changes-result")).to_contain_text("Add an open-source license")
+            expect(page.locator("#changes-result")).to_contain_text("40/100 → 20/100")
+            page.set_viewport_size({"width":390,"height":844})
+            assert page.locator("html").evaluate("(el) => el.scrollWidth <= window.innerWidth")
+            page.locator("#language").select_option("ru")
+            expect(page.locator("#changes-result")).to_contain_text("Удалено")
+            page.locator("#language").select_option("en")
+            page.set_viewport_size({"width":1280,"height":960})
             with page.expect_download() as download:
                 page.locator("#download-html").click()
             assert download.value.suggested_filename == "repo-assistant-report.html"

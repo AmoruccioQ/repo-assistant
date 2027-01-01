@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2027-01-01
+
+- Add immutable first-parent commit comparison in the bilingual dashboard.
+- Add a reusable read-only GitHub Action, scheduled/push/manual workflow and example.
+- Add Git-tree regression reports, JSON and Markdown artifacts, optional regression gate and tests.
+
 ## 0.4.0 — 2027-01-01
 
 - Localized English/Russian dashboard, light/dark/system theme and persisted preferences.

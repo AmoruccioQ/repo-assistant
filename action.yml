@@ -1,0 +1,36 @@
+name: Repo Assistant maintenance audit
+description: Read-only Git tree audit, maintenance regression summary and report artifacts.
+inputs:
+  base-sha:
+    description: Optional exact baseline commit SHA (defaults to first parent).
+    required: false
+  head-sha:
+    description: Optional exact head commit SHA (defaults to HEAD).
+    required: false
+  fail-on-regression:
+    description: Set true to fail on a confirmed pass-to-fail maintenance check.
+    required: false
+    default: 'false'
+outputs:
+  report-dir:
+    description: Directory containing report.md and report.json.
+    value: ${{ steps.audit.outputs.report-dir }}
+runs:
+  using: composite
+  steps:
+    - id: audit
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+      run: |
+        set -euo pipefail
+        report_dir="$(mktemp -d "${RUNNER_TEMP}/repo-assistant.XXXXXX")"
+        echo "report-dir=$report_dir" >> "$GITHUB_OUTPUT"
+        args=(--repository "$GITHUB_WORKSPACE" --output-dir "$report_dir")
+        [[ -z "$BASE_SHA" ]] || args+=(--base "$BASE_SHA")
+        [[ -z "$HEAD_SHA" ]] || args+=(--head "$HEAD_SHA")
+        [[ "$FAIL_ON_REGRESSION" != "true" ]] || args+=(--fail-on-regression)
+        [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || args+=(--summary "$GITHUB_STEP_SUMMARY")
+        python "$GITHUB_ACTION_PATH/automation.py" "${args[@]}"

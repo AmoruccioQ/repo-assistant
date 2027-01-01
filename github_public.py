@@ -31,7 +31,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request_json(path: str) -> dict:
-    request = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "Repo-Assistant/0.4.0"})
+    request = urllib.request.Request(API + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "Repo-Assistant/0.5.0"})
     opener = urllib.request.build_opener(NoRedirect())
     try:
         with opener.open(request, timeout=20) as response:
