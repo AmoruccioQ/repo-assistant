@@ -1,3 +1,4 @@
+import {reviewDiff} from "./pr-diff.mjs";
 import {json,normalizeRepo} from "./audit.mjs";
 const manifests=["package.json","requirements.txt"],locks=["package-lock.json","npm-shrinkwrap.json","pnpm-lock.yaml","yarn.lock","bun.lock","bun.lockb"];
 const max=128*1024, namePattern=/^(?:@[a-zA-Z0-9_.-]+\/)?[a-zA-Z0-9_.-]{1,200}$/,pyName=/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,199}$/;
@@ -82,10 +83,10 @@ export async function inspectPull(result,number,fetcher=fetch){
   if(!Number.isInteger(meta.changed_files)||meta.changed_files<0)throw Error("Invalid pull request metadata.");
   const rows=await json(url+"/files?per_page=100",fetcher);
   if(!Array.isArray(rows))throw Error("Invalid changed files.");
-  const seen=new Set(),paths=[];let valid=rows.length<=100;
+  const seen=new Set(),paths=[],validRows=[];let valid=rows.length<=100;
   for(const row of rows.slice(0,100)){
     if(!row||typeof row.filename!=="string"||!["added","removed","modified","renamed","copied","changed","unchanged"].includes(row.status)||seen.has(row.filename)){valid=false;continue;}
-    seen.add(row.filename);paths.push([row.filename,row.status]);
+    seen.add(row.filename);paths.push([row.filename,row.status]);validRows.push(row);
   }
-  return {number,total_files:meta.changed_files,...classifyChanges(paths,valid&&paths.length===meta.changed_files)};
+  return {number,total_files:meta.changed_files,...classifyChanges(paths,valid&&paths.length===meta.changed_files),added_line_review:reviewDiff(validRows)};
 }

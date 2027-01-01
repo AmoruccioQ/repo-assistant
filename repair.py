@@ -104,6 +104,32 @@ def source_edit(path,text,line):
     updated="".join(lines);ast.parse(updated)
     return create_patch(path,text,updated,"Enable requests TLS certificate verification; may require a trusted CA configuration.",["python_ast_parse","single_literal_edit"])
 
+def yaml_edit(path,text,line):
+    """Review-only narrow repair: explicit yaml.Loader/UnsafeLoader to SafeLoader."""
+    validate_text(path,text)
+    if not path.endswith(".py") or type(line)!=int or line<1:raise ValueError("Select a Python source line.")
+    tree=ast.parse(text)
+    if not any(isinstance(n,ast.Import) and any(a.name=="yaml" and a.asname is None for a in n.names) for n in tree.body):
+        raise ValueError("Explicit top-level import yaml required.")
+    for n in ast.walk(tree):
+        if isinstance(n,ast.Name) and n.id=="yaml" and not isinstance(n.ctx,ast.Load):raise ValueError("Ambiguous yaml binding.")
+        if isinstance(n,ast.Attribute) and isinstance(n.value,ast.Name) and n.value.id=="yaml" and not isinstance(n.ctx,ast.Load):raise ValueError("Mutable yaml binding.")
+        if isinstance(n,(ast.arg,ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef,ast.ExceptHandler,ast.MatchAs,ast.MatchStar)) and (getattr(n,"arg",None)=="yaml" or getattr(n,"name",None)=="yaml"):raise ValueError("Ambiguous yaml binding.")
+        if isinstance(n,ast.ImportFrom) and any(a.name=="*" or (a.asname or a.name)=="yaml" for a in n.names):raise ValueError("Ambiguous yaml import.")
+        if isinstance(n,ast.Import) and any((a.asname or a.name.split(".")[0])=="yaml" and not(a.name=="yaml" and a.asname is None) for a in n.names):raise ValueError("Ambiguous yaml import.")
+    matches=[]
+    for n in ast.walk(tree):
+        if not isinstance(n,ast.Call) or n.lineno!=line or not isinstance(n.func,ast.Attribute) or n.func.attr!="load" or not isinstance(n.func.value,ast.Name) or n.func.value.id!="yaml":continue
+        for k in n.keywords:
+            v=k.value
+            if k.arg=="Loader" and isinstance(v,ast.Attribute) and isinstance(v.value,ast.Name) and v.value.id=="yaml" and v.attr in ("Loader","UnsafeLoader") and v.lineno==v.end_lineno:matches.append(v)
+    if len(matches)!=1:raise ValueError("Exactly one explicit unsafe yaml loader required.")
+    v=matches[0];lines=text.splitlines(keepends=True);raw=lines[v.lineno-1].encode()
+    if raw[v.col_offset:v.end_col_offset] not in (b"yaml.Loader",b"yaml.UnsafeLoader"):raise ValueError("Unexpected loader token.")
+    lines[v.lineno-1]=(raw[:v.col_offset]+b"yaml.SafeLoader"+raw[v.end_col_offset:]).decode()
+    updated="".join(lines);ast.parse(updated)
+    return create_patch(path,text,updated,"Use yaml.SafeLoader for data-only YAML. Custom object tags may no longer load; review behavior and run tests.",["python_ast_parse","single_loader_edit"])
+
 def draft_text(plan):
     return "\n".join(["## Proposed change",plan["reason"],"",f"File: {plan['path']}","","## Validation","- "+", ".join(plan["checks"]),"- Project tests: not run; run them before opening a pull request.", "- Regenerate and review lockfile if required." if plan["lock_refresh_required"] else "- Review compatibility and behavior.", "", "No branch, commit or pull request was created automatically.","","## Apply manually after review","1. Use a clean checkout and create a new branch (git switch -c repo-assistant/fix).","2. Run git apply --check <patch-file>, then git apply <patch-file> only if the check passes.","3. Inspect git diff, regenerate any affected lockfile and run project tests.","4. Commit only reviewed files, push your branch and open a pull request on GitHub."])
 

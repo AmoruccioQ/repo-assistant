@@ -162,3 +162,9 @@ test("workflow retains unavailable stage without fabricating findings",async()=>
   const r=await runWorkflow(result,{changes:true,pr:42,source:"bad.py"},async()=>{throw Error("offline");});
   assert.equal(r.plan.stages.changes,"unavailable");assert.equal(r.plan.stages.pull,"unavailable");assert.equal(r.plan.stages.source,"unavailable");assert.equal(r.plan.tasks.length,0);
 });
+
+test("PR added-line review reports new line numbers and rejects incomplete hunks without exposing diff text",async()=>{
+  const {reviewDiff}=await import("../docs/pr-diff.mjs");
+  const r=reviewDiff([{filename:"a.py",status:"modified",patch:"@@ -1,2 +9,2 @@\n-eval(old)\n+eval(value)\n unchanged"},{filename:"b.js",status:"modified",patch:"@@ -1 +3,2 @@\n+node.innerHTML = x"},{filename:"c.js",status:"modified",patch:"@@ -1 +4 @@\n-old\n+node.innerHTML = x"}]);
+  assert.equal(r.reviewed,2);assert.equal(r.skipped,1);assert.deepEqual(r.findings.map(x=>x.line),[9,4]);assert.ok(!JSON.stringify(r).includes("eval(value)"));
+});

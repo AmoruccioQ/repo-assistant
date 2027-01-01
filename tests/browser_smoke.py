@@ -24,7 +24,7 @@ def main():
                 url=route.request.url
                 manifest=b'{"dependencies":{"demo":"^1.0.0","pinned":"1.0.0"}}\n'
                 if "/pulls/42/files?" in url:
-                    data=[{"filename":".github/workflows/demo.yml","status":"modified"},{"filename":"src/a.py","status":"modified"}]
+                    data=[{"filename":".github/workflows/demo.yml","status":"modified"},{"filename":"src/a.py","status":"modified","patch":"@@ -1 +4 @@\n-old\n+eval(value)"}]
                 elif "/pulls/42" in url:
                     data={"changed_files":2}
                 elif "/git/blobs/" in url:
@@ -51,6 +51,12 @@ def main():
                 route.fulfill(status=200,content_type="application/json",headers={"Access-Control-Allow-Origin":"*"},body=json.dumps(data))
             page.route("https://api.github.com/**", api)
             page.route("https://api.osv.dev/**",osv)
+            page.route("**/api/config",lambda route:route.fulfill(status=200,content_type="application/json",body=json.dumps({"enabled":True,"provider":"ollama","token":"fixture"})))
+            def advice(route):
+                body=route.request.post_data_json
+                assert body["consent"] is True and set(body["tasks"][0])=={"id","category","code","priority"}
+                route.fulfill(status=200,content_type="application/json",body=json.dumps({"suggestions":[{"id":body["tasks"][0]["id"],"recommendation":"Mock model advice","verification":"Review the result"}]}))
+            page.route("**/api/advice",advice)
             page.goto(f"http://127.0.0.1:{server.server_port}")
             expect(page.locator('#score')).to_have_text('65')
             page.locator("#filter").select_option("fail")
@@ -74,6 +80,13 @@ def main():
             page.locator("#run-workflow").click()
             expect(page.locator("#workflow-tasks")).to_contain_text("Review known advisory matches")
             expect(page.locator("#workflow-status")).to_contain_text("Prioritized tasks")
+            page.locator("#workflow-filter").select_option("high")
+            assert page.locator("#workflow-tasks li").count()>=1
+            page.locator("#workflow-filter").select_option("all")
+            expect(page.locator("#ai-run")).to_be_disabled()
+            page.locator("#ai-consent").check()
+            page.locator("#ai-run").click()
+            expect(page.locator("#workflow-tasks")).to_contain_text("Mock model advice")
             with page.expect_download() as workflow_download:
                 page.locator("#download-workflow").click()
             assert workflow_download.value.suggested_filename=="repo-assistant-plan.json"
@@ -100,6 +113,7 @@ def main():
             page.locator("#review-pr").click()
             expect(page.locator("#pr-result")).to_contain_text("Review workflow changes")
             expect(page.locator("#pr-result")).to_contain_text("Review test coverage")
+            expect(page.locator("#pr-result")).to_contain_text("Review added dynamic evaluation")
             page.locator("#check-changes").click()
             expect(page.locator("#changes-result")).to_contain_text("Add an open-source license")
             expect(page.locator("#changes-result")).to_contain_text("40/100 → 20/100")

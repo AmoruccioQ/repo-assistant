@@ -2,9 +2,31 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.9.0. Contributions and feedback are welcome.
+**Status:** v1.0.0 — supervised maintenance assistant. Contributions and feedback are welcome.
 
-## What's new in v0.9.0 — supervised agent workflow
+## Version 1.0.0
+
+- Unified public dashboard with a priority filter, localized model advice and bounded PR added-line review.
+- Local web AI gateway for Ollama or OpenAI; API credentials stay in the server environment. The public GitHub Pages dashboard remains free and deterministic.
+- Python YAML repair for the explicitly selected `yaml.load(..., Loader=yaml.Loader/UnsafeLoader)` pattern: proposes a SafeLoader change, checks the AST and Git preimage, and requires manual approval/application. Custom YAML tags may break; run project tests.
+- PR review now examines up to 20 visible eligible Python/JS/TS file patches, at most 32 KiB per patch, reporting up to 30 added-line heuristics with destination path and line. Missing, partial and unsupported patches are not cleared. This is not whole-diff or data-flow analysis; raw patch contents are never sent to the model.
+- Ten real public repositories audited; see [verification results](TESTING.md).
+
+### Local web AI
+
+Run the checked-out project with Python 3.11+ and Git:
+
+```bash
+python web_server.py
+# Or, if Ollama is installed and MODEL already available:
+python web_server.py --ollama-model MODEL
+# OpenAI: first set OPENAI_API_KEY in the local server environment.
+python web_server.py --openai-model MODEL --allow-cloud
+```
+
+Open http://127.0.0.1:8765 on the same computer. Analyze a public repository, run the workflow, then explicitly consent and request AI advice. Select a model supported by your provider; OpenAI API usage may incur charges separately from ChatGPT. The browser submits up to 20 allowlisted task IDs, categories, codes and priorities; the server supplies fixed titles, not source, paths, package names or PR patches. The output is validated and attached only to existing tasks. No API key is sent to the browser. The server listens only on loopback, checks Host, Origin and an ephemeral session token, caps request size and serializes model calls. Do not expose this development server to the internet; it has no multi-user authentication or production hosting. A phone cannot access another computer's loopback server. Static GitHub Pages remains usable without AI. Live model availability depends on the user's configured provider; tests mock model calls.
+
+## Previous: v0.9.0 — supervised agent workflow
 
 One workflow combines repository readiness, dependency and npm lockfile review, explicitly selected source files, optional OSV and PR review, and first-parent regressions. The prioritized queue has up to 100 evidence-based tasks, explicit stage coverage and a downloadable plan.
 

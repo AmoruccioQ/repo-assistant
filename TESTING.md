@@ -9,6 +9,25 @@ node --test tests/web.test.mjs
 
 The GitHub Actions browser job exercises bilingual UI, security lookups and candidate re-check, filters, download, and mobile layout using mocked GitHub and OSV responses.
 
+## v1.0.0 — live workflow verification (2027-01-02)
+
+The live script audited ten public default branches via the real GitHub API without cloning or running code, and with OSV/model calls disabled. Inventory completed for all ten; dependency coverage was partial for three. A readiness score is a file-presence checklist, not a quality or security assessment. Tasks are observations, not verified defects.
+
+| Repository | Readiness | Tasks | Dependency stage |
+|---|---:|---:|---|
+| expressjs/express | 80 | 41 | complete |
+| prettier/prettier | 100 | 0 | partial |
+| pallets/flask | 90 | 1 | complete |
+| psf/requests | 100 | 0 | complete |
+| pallets/click | 90 | 1 | complete |
+| encode/httpx | 90 | 2 | partial |
+| pytest-dev/pytest | 100 | 0 | complete |
+| typicode/lowdb | 80 | 7 | complete |
+| lodash/lodash | 100 | 24 | partial |
+| axios/axios | 100 | 41 | complete |
+
+Reproduce: `python tests/live_workflow.py`. Mutable public branches may differ. A separate live Express PR #7694 review completed with no tasks from the bounded rules (not proof of correctness). 64 Python and 30 JavaScript deterministic tests passed locally, including loopback gateway request boundaries with a mock adviser, YAML patch generation and added-line hunk coverage. The browser smoke suite exercises the model UI with mocked responses; neither a real OpenAI call nor Ollama inference was performed.
+
 ## v0.9.0 — workflow verification (2027-01-02)
 
 Local deterministic suite: 59 Python tests and 29 JavaScript tests passed. Fixtures cover the complete dependency and TLS workflow, explicit approval, stale input rejection, postimage mismatch, model metadata minimization and malformed output, as well as partial stages and queue priorities. Model adapters use mock responses; no live paid OpenAI call or local model inference was executed.

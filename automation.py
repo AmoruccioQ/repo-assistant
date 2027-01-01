@@ -10,7 +10,7 @@ from pathlib import Path
 from intelligence import audit_dependencies, decode_manifest, classify_changes, MAX_BYTES
 from maintenance import inventory_checks, readiness, improvement_plan
 
-VERSION="0.9.0"
+VERSION="1.0.0"
 MAX_FILES=20000
 MAX_TREE_BYTES=16*1024*1024
 SHA=re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")

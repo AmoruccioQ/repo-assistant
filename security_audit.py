@@ -37,7 +37,7 @@ def candidates(deps,page=1):
     return all_packages[(page-1)*MAX_QUERIES:page*MAX_QUERIES],skipped,len(all_packages)
 
 def query_osv(package):
-    req=urllib.request.Request(OSV_URL,data=json.dumps({"package":{"name":package["name"],"ecosystem":package["ecosystem"]},"version":package["version"]}).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"Repo-Assistant/0.9.0"},method="POST")
+    req=urllib.request.Request(OSV_URL,data=json.dumps({"package":{"name":package["name"],"ecosystem":package["ecosystem"]},"version":package["version"]}).encode(),headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"Repo-Assistant/1.0.0"},method="POST")
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=12) as res:
         data=res.read(MAX_RESPONSE+1)
     if len(data)>MAX_RESPONSE:raise ValueError("OSV response too large.")

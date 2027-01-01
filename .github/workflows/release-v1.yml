@@ -1,0 +1,30 @@
+name: Release v1.0.0
+on:
+  workflow_run:
+    workflows: ["Tests"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_commit.message == 'Release v1.0.0: supervised web AI and PR review'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Publish reviewed commit as v1.0.0
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+          else
+            gh release create v1.0.0 --target "$TARGET" --title "Repo Assistant v1.0.0" --notes "Supervised maintenance workflow; optional local web AI; bounded PR added-line review; controlled YAML repair; bilingual dashboard. See README and TESTING for scope, setup and verification."
+          fi

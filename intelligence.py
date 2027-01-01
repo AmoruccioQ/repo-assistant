@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 from github_public import request_json, repository_name
+from pr_diff import review_diff
 
 MANIFESTS=("package.json","requirements.txt")
 LOCKS=("package-lock.json","npm-shrinkwrap.json","pnpm-lock.yaml","yarn.lock","bun.lock","bun.lockb")
@@ -138,13 +139,15 @@ def pull_review(repo,number,fetch=request_json):
     total=meta.get("changed_files")
     if type(total)!=int or total<0:raise ValueError("Invalid pull request metadata.")
     rows=fetch(prefix+"/files?per_page=100",expected=list)
-    visible=[];seen=set();valid=len(rows)<=100
+    visible=[];valid_rows=[];seen=set();valid=len(rows)<=100
     for row in rows[:100]:
         if not isinstance(row,dict) or not isinstance(row.get("filename"),str) or row.get("status") not in ("added","removed","modified","renamed","copied","changed","unchanged") or row["filename"] in seen:
             valid=False;continue
-        name=row["filename"];seen.add(name);visible.append((name,row["status"]))
+        name=row["filename"];seen.add(name);visible.append((name,row["status"]));valid_rows.append(row)
         # Renames are classified by their destination path only.
-    return {"number":number,"total_files":total,**classify_changes(visible,valid and len(visible)==total)}
+    result={"number":number,"total_files":total,**classify_changes(visible,valid and len(visible)==total)}
+    result["added_line_review"]=review_diff(valid_rows)
+    return result
 
 def markdown_insights(deps=None,changes=None):
     lines=[]

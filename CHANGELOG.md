@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 — 2027-01-02
+
+- Add optional loopback-only web model gateway with explicit opt-in, server-side credentials and allowlisted task metadata.
+- Add priority filtering and AI suggestions in bilingual dashboard reports.
+- Review bounded PR added-line hunks with coverage reporting and no raw patch export.
+- Add controlled Python SafeLoader repair and regression tests.
+- Document ten live public repository workflow audits and deployment limits.
+
 ## 0.9.0 — 2027-01-02
 
 - Add supervised plan, approve, prepare and verify CLI workflow with stable task IDs and preimage/postimage checks.

@@ -16,6 +16,10 @@ let theme=pref("repo-assistant-theme","system");
 if(!["system","light","dark"].includes(theme))theme="system";
 let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="",intel={dep:null,pr:null},security=null,workflow=null;
 const T=key=>t(lang,key);
+let modelConfig=null,modelBusy=false;
+const localGateway=location.protocol==="http:"&&location.hostname==="127.0.0.1";
+if(localGateway){$("ai-local").hidden=false;}
+
 const local=f=>localizeFinding(lang,f);
 function status(key,extra="",error=false){
   statusKey=key;statusExtra=extra;$("status").className=error?"error":"";$("status").textContent=T(key)+(extra?" "+extra:"");
@@ -106,6 +110,8 @@ function renderIntel(){
       const counts=element("div",undefined,"intel-counts");
       for(const [k,v] of Object.entries(r.counts))counts.append(element("span",T("prCount_"+k)+": "+v));
       box.append(counts);
+      if(r.added_line_review){const d=r.added_line_review;box.append(element("p",T("prDiffCoverage")+": "+d.reviewed+"/"+d.eligible+" · "+T("prDiffSkipped")+": "+d.skipped,"muted"));
+        for(const f of d.findings){const item=element("div",undefined,"ai-advice");item.append(element("strong",T(f.code)),element("p",f.path+":"+f.line),element("p",T(f.code+"_detail"),"muted"));box.append(item);}}
     }
     if(!r.complete)box.append(element("p",T("intelIncomplete"),"muted"));
     const list=element("ul",undefined,"intel-findings");
@@ -172,6 +178,8 @@ function renderWorkflow(){
   const box=$("workflow-status"),list=$("workflow-tasks");box.replaceChildren();list.replaceChildren();
   $("download-workflow").disabled=!workflow?.plan;
   $("run-workflow").disabled=!!workflow?.loading;
+  $("ai-run").disabled=!workflow?.plan?.tasks.length||!$("ai-consent").checked||modelBusy;
+  $("ai-status").textContent=workflow?.aiStatus?T(workflow.aiStatus):"";
   if(!workflow)return;
   if(workflow.error){box.textContent=T("workflowError");return;}
   const stages=workflow.plan?.stages||workflow.stages||{};
@@ -180,19 +188,21 @@ function renderWorkflow(){
   box.append(stageList);
   if(!workflow.plan)return;
   const p=workflow.plan;box.append(element("p",T("workflowTaskCount")+": "+p.tasks.length+(p.omitted_tasks?" · "+T("workflowOmitted")+": "+p.omitted_tasks:""),"muted"));
-  for(const task of p.tasks){
+  for(const task of p.tasks.filter(t=>$("workflow-filter").value==="all"||t.priority===$("workflow-filter").value)){
     const row=element("li"),title=element("div",undefined,"workflow-task-title"),label=task.code==="OSV-MATCH"?T("workflowAdvisory"):task.category==="source"?localizeFinding(lang,task).title:task.category==="maintenance"||task.category==="change"?localizeFinding(lang,{...task,action:task.title}).action:T(task.code);
     title.append(element("strong",task.id+" · "+(label||task.code)+(task.package?" · "+task.package:"")+(task.version?" "+task.version:"")),element("span",T("priority_"+task.priority),"state-pill "+(task.priority==="high"?"fail":"unknown")));row.append(title);
     if(task.path)row.append(element("p",task.path+(task.line?":"+task.line:""),"muted"));
     const detail=task.category==="dependency"||task.category==="pull"?T(task.code+"_detail"):task.detail;
     if(detail)row.append(element("p",detail,"muted"));
     const target={osv:"security-panel",source:"source-panel",dependency:"intelligence-panel",pull:"intelligence-panel",change:"changes-panel",maintenance:"checks"}[task.category];
+    const advice=p.suggestions?.find(a=>a.id===task.id);
+    if(advice){const adviceBox=element("div",undefined,"ai-advice");adviceBox.append(element("strong",T("aiSuggestion")),element("p",advice.recommendation),element("p",T("aiVerify")+": "+advice.verification));row.append(adviceBox);}
     if(target){const button=element("button",T("workflowReview"),"text-button");button.type="button";button.addEventListener("click",()=>$(target).scrollIntoView({block:"start",behavior:"smooth"}));row.append(button);}list.append(row);
   }
   if(!p.tasks.length)list.append(element("li",T("workflowNone"),"muted"));
 }
 function show(result,isSample=false){
-  current=result;sample=isSample;revision++;workflow=null;$("workflow-panel").hidden=sample||current.historical;$("workflow-source").checked=false;$("workflow-pr").checked=false;$("workflow-osv").checked=false;$("workflow-changes").checked=true;renderWorkflow();security=null;$("security-panel").hidden=sample||current.historical;$("scan-security").disabled=false;$("security-filter").value="all";$("osv-page").value="1";renderSecurity();intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
+  current=result;sample=isSample;revision++;workflow=null;$("ai-consent").checked=false;$("workflow-filter").value="all";$("workflow-panel").hidden=sample||current.historical;$("workflow-source").checked=false;$("workflow-pr").checked=false;$("workflow-osv").checked=false;$("workflow-changes").checked=true;renderWorkflow();security=null;$("security-panel").hidden=sample||current.historical;$("scan-security").disabled=false;$("security-filter").value="all";$("osv-page").value="1";renderSecurity();intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
   $("source-panel").hidden=sample||current.historical||!result.candidates?.length;
   $("source-file").replaceChildren();$("source-status").textContent="";
   for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
@@ -319,4 +329,25 @@ $("run-workflow").addEventListener("click",async()=>{
   finally{if(epoch===revision){for(const id of controls.slice(0,5))$(id).disabled=false;renderSecurity();renderWorkflow();}}
 });
 $("download-workflow").addEventListener("click",()=>{if(workflow?.plan)downloadText(JSON.stringify(workflow.plan,null,2),"repo-assistant-plan.json","application/json");});
+$("workflow-filter").addEventListener("change",renderWorkflow);
+$("ai-consent").addEventListener("change",renderWorkflow);
+$("ai-run").addEventListener("click",async()=>{
+  if(!localGateway||!workflow?.plan?.tasks.length||!$("ai-consent").checked||modelBusy)return;
+  const selected=workflow;modelBusy=true;selected.aiStatus="aiPending";renderWorkflow();
+  try{
+    const config=await fetch("/api/config",{redirect:"error",cache:"no-store",signal:AbortSignal.timeout(5000)});
+    if(!config.ok)throw Error("Gateway unavailable");
+    modelConfig=await config.json();
+    if(!modelConfig.enabled||typeof modelConfig.token!=="string")throw Error("No model configured");
+    const tasks=selected.plan.tasks.slice(0,20).map(({id,category,code,priority})=>({id,category,code,priority}));
+    const response=await fetch("/api/advice",{method:"POST",headers:{"Content-Type":"application/json","X-Repo-Session":modelConfig.token},body:JSON.stringify({tasks,consent:true}),redirect:"error",signal:AbortSignal.timeout(130000)});
+    if(!response.ok)throw Error("Model unavailable");
+    const result=await response.json();
+    if(!Array.isArray(result.suggestions)||result.suggestions.length>5)throw Error("Invalid advice");
+    if(workflow!==selected)return;
+    selected.plan.suggestions=result.suggestions.filter(a=>a&&tasks.some(t=>t.id===a.id)&&typeof a.recommendation==="string"&&typeof a.verification==="string");
+    selected.plan.stages.model="complete";selected.aiStatus="aiDone";
+  }catch{if(workflow===selected){selected.plan.stages.model="unavailable";selected.aiStatus="aiUnavailable";}}
+  finally{modelBusy=false;renderWorkflow();}
+});
 applyTheme();applyLanguage();$("example").click();

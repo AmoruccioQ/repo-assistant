@@ -40,7 +40,7 @@ export async function runWorkflow(result,options={},fetcher=fetch,onStage=()=>{}
   }
   if(options.pr!==null&&options.pr!==undefined){
     set("pull","pending");
-    try{outputs.pr=await inspectPull(result,options.pr,fetcher);for(const f of outputs.pr.findings)add("pull",f.code,f.priority);set("pull",outputs.pr.complete?"complete":"partial");}catch{set("pull","unavailable");}
+    try{outputs.pr=await inspectPull(result,options.pr,fetcher);for(const f of outputs.pr.findings)add("pull",f.code,f.priority);for(const f of outputs.pr.added_line_review.findings)add("pull",f.code,f.priority,{path:f.path,line:f.line});set("pull",outputs.pr.complete&&!outputs.pr.added_line_review.skipped&&!outputs.pr.added_line_review.omitted?"complete":"partial");}catch{set("pull","unavailable");}
   }
   if(options.osv){
     set("osv","pending");
@@ -52,5 +52,5 @@ export async function runWorkflow(result,options={},fetcher=fetch,onStage=()=>{}
     }catch{set("osv","unavailable");}
   }
   const {tasks,omitted}=prioritize(items);
-  return {plan:{schema:1,version:"0.9.0",repository:result.name,readiness:result.score,stages,tasks,omitted_tasks:omitted,project_tests_run:false},outputs};
+  return {plan:{schema:1,version:"1.0.0",repository:result.name,readiness:result.score,stages,tasks,omitted_tasks:omitted,project_tests_run:false},outputs};
 }
