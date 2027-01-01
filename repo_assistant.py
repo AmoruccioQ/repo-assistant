@@ -20,7 +20,7 @@ from lockfiles import attach_lock
 from security_audit import scan as scan_osv, markdown_osv, verify_candidate
 from intelligence import audit_dependencies, local_manifest, public_manifest, pull_review, markdown_insights
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 SKIP = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".cache"}
 DOC_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)")
 MAX_DOC_BYTES = 256 * 1024

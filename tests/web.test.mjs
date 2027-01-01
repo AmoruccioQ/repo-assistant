@@ -143,3 +143,22 @@ test("patch preview rejects unsupported paths and line endings",async()=>{
   assert.throws(()=>singleLinePatch("x.py","a\r\n","b\r\n"));
   assert.throws(()=>singleLinePatch("x.py","a\nb\n","c\nd\n"));
 });
+
+test("workflow prioritizes observations and bounds duplicate tasks",async()=>{
+  const {prioritize}=await import("../docs/workflow.mjs");
+  const items=Array.from({length:105},(_,i)=>({category:"maintenance",code:"DOC-001",priority:"low",path:"file"+i}));
+  const high={category:"osv",code:"OSV-MATCH",priority:"high",package:"demo",version:"1.0.0"};
+  const r=prioritize([...items,high,high]);assert.equal(r.tasks[0].category,"osv");assert.equal(r.tasks.length,100);assert.equal(r.omitted,6);
+});
+test("workflow defaults to no OSV or source and retains explicit stage statuses",async()=>{
+  const {runWorkflow}=await import("../docs/workflow.mjs");
+  const result={name:"a/b",score:20,checks:[{code:"DOC-002",priority:"high",status:"fail",action:"License",detail:"Add license"}],manifestPaths:[],manifests:[],truncated:false};
+  const r=await runWorkflow(result,{},async()=>{throw Error("network should not be used");});
+  assert.equal(r.plan.stages.dependencies,"complete");assert.equal(r.plan.stages.osv,"not_requested");assert.equal(r.plan.stages.source,"not_requested");assert.equal(r.plan.tasks[0].code,"DOC-002");
+});
+test("workflow retains unavailable stage without fabricating findings",async()=>{
+  const {runWorkflow}=await import("../docs/workflow.mjs");
+  const result={name:"a/b",score:20,branch:"main",checks:[],manifestPaths:[],manifests:[],candidates:[],truncated:false};
+  const r=await runWorkflow(result,{changes:true,pr:42,source:"bad.py"},async()=>{throw Error("offline");});
+  assert.equal(r.plan.stages.changes,"unavailable");assert.equal(r.plan.stages.pull,"unavailable");assert.equal(r.plan.stages.source,"unavailable");assert.equal(r.plan.tasks.length,0);
+});

@@ -2,9 +2,36 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.8.0. Contributions and feedback are welcome.
+**Status:** experimental v0.9.0. Contributions and feedback are welcome.
 
-## What's new in v0.8.0
+## What's new in v0.9.0 — supervised agent workflow
+
+One workflow combines repository readiness, dependency and npm lockfile review, explicitly selected source files, optional OSV and PR review, and first-parent regressions. The prioritized queue has up to 100 evidence-based tasks, explicit stage coverage and a downloadable plan.
+
+The [dashboard](https://amoruccioq.github.io/repo-assistant/) provides a free, deterministic workflow without a model or API key. The CLI adds optional model advice, explicit per-task approval, verified patch preparation and post-application checks:
+
+```bash
+python agent.py plan --repository . --review-file src/example.py --changes --output plan.json
+python agent.py plan --github OWNER/REPO --osv --pull-request 42 --output public-plan.json
+# Choose a supported task ID from plan.json. For dependency fixes add --candidate VERSION:
+python agent.py prepare --plan plan.json --task RA-TASK_ID --approve --output-dir proposed-fix
+# Review PR.md and fix.patch, apply manually on a separate branch, and run project tests.
+python agent.py verify --receipt proposed-fix/receipt.json --repository .
+```
+
+The prepare stage re-reads the exact file, rejects stale input and checks the original rule or re-queries OSV before proposing a supported patch. It generates a patch, PR draft and receipt, not a commit. Verification compares the current file SHA-256 with the prepared postimage; optional `--osv` re-queries the candidate. It does not execute target tests, verify the updated lockfile or guarantee safety. The browser plan is a separate report format, not an executable CLI plan; open the relevant audit panel to examine a task. Only CLI local checkout mode supports `--changes`; public commit comparison is available on the dashboard.
+
+Optional model advice (CLI only):
+
+```bash
+python agent.py plan --repository . --ollama-model MODEL --output local-ai-plan.json
+# Set OPENAI_API_KEY in your local environment; then explicitly authorize the cloud call:
+python agent.py plan --repository . --openai-model MODEL --allow-cloud-plan --output cloud-ai-plan.json
+```
+
+Select an available model yourself. The cloud API may incur charges. The model receives only up to 20 task IDs, categories, codes, titles and priorities, not raw source, file paths or dependency names; its response is schema-validated advice for existing tasks only. It cannot approve, execute, write, or add findings. An unavailable model leaves the deterministic plan intact. Only the existing constrained TLS and exact dependency repair rules are supported. GitHub Actions deep audits also include a prioritized queue, with no model call by default. See [testing and limits](TESTING.md).
+
+## Previous: v0.8.0
 
 - **Review-only patches:** after an OSV fixed candidate is re-queried with no returned matches, generate a minimal manifest patch for a uniquely identified exact direct declaration. Browser preview, downloadable Git patch and PR draft with manual application steps. The local CLI checks the patch with Git against an isolated copy of the exact original file. The browser validates structure and replay only.
 - **Selected-file source repair:** local CLI proposes enabling TLS verification for one explicitly selected requests verify=False literal in supported Python source, validates the AST and Git patch against the preimage. This changes behavior and may require trusted CA configuration; run project tests.

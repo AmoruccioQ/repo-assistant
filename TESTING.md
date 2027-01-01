@@ -9,6 +9,18 @@ node --test tests/web.test.mjs
 
 The GitHub Actions browser job exercises bilingual UI, security lookups and candidate re-check, filters, download, and mobile layout using mocked GitHub and OSV responses.
 
+## v0.9.0 — workflow verification (2027-01-02)
+
+Local deterministic suite: 59 Python tests and 29 JavaScript tests passed. Fixtures cover the complete dependency and TLS workflow, explicit approval, stale input rejection, postimage mismatch, model metadata minimization and malformed output, as well as partial stages and queue priorities. Model adapters use mock responses; no live paid OpenAI call or local model inference was executed.
+
+A live CLI plan against `expressjs/express` returned 42 prioritized tasks; inventory and declaration-review stages completed. OSV coverage was **partial**, not a security clearance. No source was executed, no patch was applied to the public repository, and no project tests were run. To reproduce with current public data, use:
+
+```bash
+python agent.py plan --github expressjs/express --osv --output express-plan.json
+```
+
+The browser smoke suite additionally covers the combined workflow, plan export and Russian labels using mocked network responses.
+
 ## Live smoke check — v0.7.0 (2027-01-02, Tashkent date)
 
 Real unauthenticated GitHub inventory/manifest requests and live OSV POST queries succeeded. Default branches and the advisory database are mutable; this table records the observed run, not a current security claim.

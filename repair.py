@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 import difflib
+import hashlib
 import json
 import re
 import subprocess
@@ -30,7 +31,7 @@ def create_patch(path,old,new,reason,checks,lock_refresh=False):
         target.write_bytes(old.encode("utf-8"))
         proc=subprocess.run(["git","-C",tmp,"apply","--check","-"],input=patch.encode("utf-8"),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=10)
         if proc.returncode:raise ValueError("Git rejected generated patch against the original bytes.")
-    return {"path":path,"patch":patch,"reason":reason,"checks":[*checks,"git_apply_check_preimage"],"lock_refresh_required":lock_refresh,"project_tests_run":False}
+    return {"path":path,"preimage_sha256":hashlib.sha256(old.encode("utf-8")).hexdigest(),"postimage_sha256":hashlib.sha256(new.encode("utf-8")).hexdigest(),"patch":patch,"reason":reason,"checks":[*checks,"git_apply_check_preimage"],"lock_refresh_required":lock_refresh,"project_tests_run":False}
 
 def unique_json(text):
     def pairs(items):

@@ -10,7 +10,7 @@ from pathlib import Path
 from intelligence import audit_dependencies, decode_manifest, classify_changes, MAX_BYTES
 from maintenance import inventory_checks, readiness, improvement_plan
 
-VERSION="0.8.0"
+VERSION="0.9.0"
 MAX_FILES=20000
 MAX_TREE_BYTES=16*1024*1024
 SHA=re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
@@ -109,6 +109,14 @@ def report(root,head="HEAD",base=None,deep=False,osv=False):
         from lockfiles import attach_lock
         attach_lock(result["dependencies"],after["files"],read_manifest)
         result["security"]=scan(result["dependencies"])
+    if deep or osv:
+        from agent import task,prioritize
+        items=[task("maintenance",c["code"],c["action"],c["detail"],c["priority"]) for c in result["plan"]]
+        for f in result["dependencies"]["findings"]:items.append(task("dependency",f["code"],f["title"],f["detail"],f["priority"],package=f.get("package")))
+        for f in result.get("change_review",{}).get("findings",[]):items.append(task("change",f["code"],f["title"],f["detail"],f["priority"]))
+        for p in result.get("security",{}).get("packages",[]):
+            if p["advisories"]:items.append(task("osv","OSV-MATCH","Review known advisory matches","Review advisory applicability and fixed candidates.","high",package=p["name"],version=p["version"]))
+        result["workflow"]={"tasks":prioritize(items),"model":"not_requested","project_tests_run":False}
     return result
 
 
@@ -133,6 +141,8 @@ def markdown(r):
     if "dependencies" in r:
         from intelligence import markdown_insights
         lines+=markdown_insights(r["dependencies"],r.get("change_review"))
+    if "workflow" in r:
+        lines += ["","## Prioritized workflow tasks",""]+[f"- {t['id']} [{t['priority']}] {t['title']}" for t in r["workflow"]["tasks"]]
     if "security" in r:
         from security_audit import markdown_osv
         lines+=markdown_osv(r["security"])

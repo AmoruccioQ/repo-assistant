@@ -1,3 +1,4 @@
+import {runWorkflow} from "./workflow.mjs";
 import {preparePatch,pullDraft} from "./repair.mjs";
 import {inspectSecurity,fixedOptions,verifyCandidate} from "./security.mjs";
 import {inspectDependencies,inspectPull} from "./intelligence.mjs";
@@ -13,7 +14,7 @@ const setPref=(key,value)=>{try{storage.setItem(key,value);}catch{}};
 let lang=pref("repo-assistant-lang","en")==="ru"?"ru":"en";
 let theme=pref("repo-assistant-theme","system");
 if(!["system","light","dark"].includes(theme))theme="system";
-let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="",intel={dep:null,pr:null},security=null;
+let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="",intel={dep:null,pr:null},security=null,workflow=null;
 const T=key=>t(lang,key);
 const local=f=>localizeFinding(lang,f);
 function status(key,extra="",error=false){
@@ -33,7 +34,7 @@ function applyLanguage(){
   $("progress").setAttribute("aria-label",T("readiness"));
   $("language").setAttribute("aria-label",T("language"));
   $("status").textContent=statusKey?T(statusKey)+(statusExtra?" "+statusExtra:""):"";
-  if(current){renderResult();renderSource();renderChanges();renderIntel();renderSecurity();}
+  if(current){renderResult();renderSource();renderChanges();renderIntel();renderSecurity();renderWorkflow();}
   renderHistory();
 }
 function draftLink(result,item,path=null,line=null){
@@ -167,8 +168,31 @@ function renderSecurity(){
   }
   if(!list.children.length)box.append(element("p",T("securityNoResults"),"muted"));else box.append(list);
 }
+function renderWorkflow(){
+  const box=$("workflow-status"),list=$("workflow-tasks");box.replaceChildren();list.replaceChildren();
+  $("download-workflow").disabled=!workflow?.plan;
+  $("run-workflow").disabled=!!workflow?.loading;
+  if(!workflow)return;
+  if(workflow.error){box.textContent=T("workflowError");return;}
+  const stages=workflow.plan?.stages||workflow.stages||{};
+  const stageList=element("div",undefined,"workflow-stages");
+  for(const [key,value] of Object.entries(stages)){const node=element("div",undefined,"workflow-stage");node.append(element("span",T("stage_"+key)),element("span",T("state_"+value),"state-pill "+(value==="complete"?"pass":"unknown")));stageList.append(node);}
+  box.append(stageList);
+  if(!workflow.plan)return;
+  const p=workflow.plan;box.append(element("p",T("workflowTaskCount")+": "+p.tasks.length+(p.omitted_tasks?" · "+T("workflowOmitted")+": "+p.omitted_tasks:""),"muted"));
+  for(const task of p.tasks){
+    const row=element("li"),title=element("div",undefined,"workflow-task-title"),label=task.code==="OSV-MATCH"?T("workflowAdvisory"):task.category==="source"?localizeFinding(lang,task).title:task.category==="maintenance"||task.category==="change"?localizeFinding(lang,{...task,action:task.title}).action:T(task.code);
+    title.append(element("strong",task.id+" · "+(label||task.code)+(task.package?" · "+task.package:"")+(task.version?" "+task.version:"")),element("span",T("priority_"+task.priority),"state-pill "+(task.priority==="high"?"fail":"unknown")));row.append(title);
+    if(task.path)row.append(element("p",task.path+(task.line?":"+task.line:""),"muted"));
+    const detail=task.category==="dependency"||task.category==="pull"?T(task.code+"_detail"):task.detail;
+    if(detail)row.append(element("p",detail,"muted"));
+    const target={osv:"security-panel",source:"source-panel",dependency:"intelligence-panel",pull:"intelligence-panel",change:"changes-panel",maintenance:"checks"}[task.category];
+    if(target){const button=element("button",T("workflowReview"),"text-button");button.type="button";button.addEventListener("click",()=>$(target).scrollIntoView({block:"start",behavior:"smooth"}));row.append(button);}list.append(row);
+  }
+  if(!p.tasks.length)list.append(element("li",T("workflowNone"),"muted"));
+}
 function show(result,isSample=false){
-  current=result;sample=isSample;revision++;security=null;$("security-panel").hidden=sample||current.historical;$("scan-security").disabled=false;$("security-filter").value="all";$("osv-page").value="1";renderSecurity();intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
+  current=result;sample=isSample;revision++;workflow=null;$("workflow-panel").hidden=sample||current.historical;$("workflow-source").checked=false;$("workflow-pr").checked=false;$("workflow-osv").checked=false;$("workflow-changes").checked=true;renderWorkflow();security=null;$("security-panel").hidden=sample||current.historical;$("scan-security").disabled=false;$("security-filter").value="all";$("osv-page").value="1";renderSecurity();intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
   $("source-panel").hidden=sample||current.historical||!result.candidates?.length;
   $("source-file").replaceChildren();$("source-status").textContent="";
   for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
@@ -274,4 +298,25 @@ function downloadText(text,filename,type){
 }
 $("download-patch").addEventListener("click",()=>{if(security?.repair?.result)downloadText(security.repair.result.patch,"repo-assistant-fix.patch","text/plain;charset=utf-8");});
 $("download-pr-draft").addEventListener("click",()=>{if(security?.repair?.draft)downloadText(security.repair.draft,"repo-assistant-pr.md","text/markdown;charset=utf-8");});
+$("run-workflow").addEventListener("click",async()=>{
+  if(!current||busy||sample||current.historical||workflow?.loading)return;
+  const controls=["review-file","check-changes","review-deps","review-pr","scan-security","verify-candidate","prepare-patch"];
+  if(controls.slice(0,5).some(id=>$(id).disabled))return;
+  const selected=current,epoch=revision,state={loading:true,stages:{}};workflow=state;for(const id of controls)$(id).disabled=true;renderWorkflow();
+  const options={changes:$("workflow-changes").checked,source:$("workflow-source").checked?$("source-file").value:null,pr:$("workflow-pr").checked?Number($("pr-number").value):null,osv:$("workflow-osv").checked,page:Number($("osv-page").value)};
+  try{
+    if($("workflow-source").checked&&!options.source)throw Error("No file selected.");
+    const r=await runWorkflow(selected,options,fetch,stages=>{if(epoch===revision&&workflow===state){state.stages=stages;renderWorkflow();}});
+    if(epoch!==revision||workflow!==state)return;
+    workflow={plan:r.plan};
+    if(r.outputs.dep)intel.dep={result:r.outputs.dep};
+    if(r.outputs.pr)intel.pr={result:r.outputs.pr};
+    if(r.outputs.source)selected.sourceReview=r.outputs.source;
+    if(r.outputs.changes){changes=r.outputs.changes;changesKey="";}
+    if(r.outputs.osv)security={result:r.outputs.osv};
+    renderIntel();renderSource();renderChanges();renderSecurity();
+  }catch{if(epoch===revision&&workflow===state)workflow={error:true};}
+  finally{if(epoch===revision){for(const id of controls.slice(0,5))$(id).disabled=false;renderSecurity();renderWorkflow();}}
+});
+$("download-workflow").addEventListener("click",()=>{if(workflow?.plan)downloadText(JSON.stringify(workflow.plan,null,2),"repo-assistant-plan.json","application/json");});
 applyTheme();applyLanguage();$("example").click();

@@ -69,6 +69,14 @@ def main():
             page.locator("#review-deps").click()
             expect(page.locator("#dep-result")).to_contain_text("Review unpinned version")
             expect(page.locator("#dep-result")).to_contain_text("demo")
+            page.locator("#workflow-osv").check()
+            page.locator("#workflow-source").check()
+            page.locator("#run-workflow").click()
+            expect(page.locator("#workflow-tasks")).to_contain_text("Review known advisory matches")
+            expect(page.locator("#workflow-status")).to_contain_text("Prioritized tasks")
+            with page.expect_download() as workflow_download:
+                page.locator("#download-workflow").click()
+            assert workflow_download.value.suggested_filename=="repo-assistant-plan.json"
             page.locator("#scan-security").click()
             expect(page.locator("#security-result")).to_contain_text("OSV-TEST-1")
             expect(page.locator("#security-result")).to_contain_text("1.2.3")
@@ -100,6 +108,7 @@ def main():
             page.locator("#language").select_option("ru")
             expect(page.locator("#changes-result")).to_contain_text("Удалено")
             expect(page.locator("#dep-result")).to_contain_text("Проверить диапазон версий")
+            expect(page.locator("#workflow-status")).to_contain_text("Приоритетные задачи")
             expect(page.locator("#security-result")).to_contain_text("Версии с исправлениями")
             expect(page.locator("#pr-result")).to_contain_text("Проверить изменения workflow")
             page.locator("#language").select_option("en")

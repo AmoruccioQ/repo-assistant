@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 — 2027-01-02
+
+- Add supervised plan, approve, prepare and verify CLI workflow with stable task IDs and preimage/postimage checks.
+- Add bilingual one-click workflow dashboard, progress and plan JSON export.
+- Add constrained, optional Ollama/OpenAI task advice with deterministic fallback.
+- Include prioritized tasks in deep GitHub Action audits.
+- Add regression tests for the workflow, stale plans, model response validation and manual patch verification.
+
 ## 0.8.0 — 2027-01-02
 
 - Add deterministic manifest patch preview, Git patch and manual PR draft after OSV candidate re-check.
