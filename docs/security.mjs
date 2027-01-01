@@ -1,3 +1,4 @@
+import {attachLock} from "./lockfiles.mjs";
 import {inspectDependencies} from "./intelligence.mjs";
 const maxQueries=24,maxBytes=2*1024*1024,maxMatches=100;
 const npmName=/^(?:@[A-Za-z0-9_.-]+\/)?[A-Za-z0-9_.-]{1,200}$/,pyName=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/;
@@ -5,15 +6,16 @@ const npmVersion=/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/,pyVe
 const idPattern=/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const normal=(eco,name)=>eco==="PyPI"?name.toLowerCase().replace(/[-_.]+/g,"-"):name;
 const versionValid=(eco,version)=>typeof version==="string"&&version.length<=120&&(eco==="npm"?npmVersion:pyVersion).test(version);
-export function candidates(deps){
+export function candidates(deps,page=1){
+  if(!Number.isInteger(page)||page<1||page>200)throw Error("Invalid page.");
   const unique=new Map();let skipped=0;
-  for(const m of deps.manifests)for(const e of m.entries){
+  for(const m of [...deps.manifests,...(deps.lockfile?[deps.lockfile]:[])])for(const e of m.entries){
     const {ecosystem:eco,name,version}=e;
     if(e.kind!=="exact"||!["npm","PyPI"].includes(eco)||typeof name!=="string"||!(eco==="npm"?npmName:pyName).test(name)||!versionValid(eco,version)){skipped++;continue;}
-    const n=normal(eco,name);unique.set(eco+":"+n+":"+version,{ecosystem:eco,name:n,version});
+    const n=normal(eco,name),key=eco+":"+n+":"+version;if(!unique.has(key))unique.set(key,{p:{ecosystem:eco,name:n,version},locked:e.scope==="lockfile"});
   }
-  const all=[...unique.values()].sort((a,b)=>{const x=a.ecosystem+":"+a.name+":"+a.version,y=b.ecosystem+":"+b.name+":"+b.version;return x<y?-1:x>y?1:0;});
-  return {selected:all.slice(0,maxQueries),skipped,total:all.length};
+  const all=[...unique.values()].sort((a,b)=>{const x=a.p.ecosystem+":"+a.p.name+":"+a.p.version,y=b.p.ecosystem+":"+b.p.name+":"+b.p.version;return Number(a.locked)-Number(b.locked)||(x<y?-1:x>y?1:0);}).map(x=>x.p);
+  return {selected:all.slice((page-1)*maxQueries,page*maxQueries),skipped,total:all.length};
 }
 async function boundedJson(response){
   if(!response.ok)throw Error("OSV unavailable.");
@@ -51,19 +53,19 @@ export function summarize(p,raw){
   }
   return {...p,status:complete?"checked":"partial",advisories};
 }
-export async function scan(deps,query=queryOSV){
-  const {selected,skipped,total}=candidates(deps),packages=[];
+export async function scan(deps,query=queryOSV,page=1){
+  const {selected,skipped,total}=candidates(deps,page),packages=[];
   for(let i=0;i<selected.length;i+=4){
     const batch=await Promise.all(selected.slice(i,i+4).map(async p=>{
       try{return summarize(p,await query(p));}catch{return {...p,status:"unavailable",advisories:[]};}
     }));packages.push(...batch);
   }
   const checked=packages.filter(p=>p.status==="checked").length;
-  return {provider:"OSV",total_exact:total,attempted:selected.length,checked,skipped_declarations:skipped,omitted_exact:total-selected.length,complete:!!deps.complete&&!skipped&&checked===total,packages};
+  return {provider:"OSV",page,lockfile_status:deps.lockfile?.status||"not_inspected",total_exact:total,attempted:selected.length,checked,skipped_declarations:skipped,omitted_exact:total-selected.length,complete:!!deps.complete&&!skipped&&checked===total,packages};
 }
-export async function inspectSecurity(result,fetcher=fetch){
-  const deps=await inspectDependencies(result,fetcher);
-  return scan(deps,p=>queryOSV(p,fetcher));
+export async function inspectSecurity(result,fetcher=fetch,page=1){
+  const deps=await attachLock(await inspectDependencies(result,fetcher),result,fetcher);
+  return scan(deps,p=>queryOSV(p,fetcher),page);
 }
 
 export function fixedOptions(report){

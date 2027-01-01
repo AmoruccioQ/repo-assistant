@@ -2,9 +2,29 @@
 
 A small, read-only maintenance assistant for public software repositories. Identify common project hygiene gaps and generate a prioritized, actionable report without requiring a cloud account.
 
-**Status:** experimental v0.7.0. Contributions and feedback are welcome.
+**Status:** experimental v0.8.0. Contributions and feedback are welcome.
 
-## What's new in v0.7.0
+## What's new in v0.8.0
+
+- **Review-only patches:** after an OSV fixed candidate is re-queried with no returned matches, generate a minimal manifest patch for a uniquely identified exact direct declaration. Browser preview, downloadable Git patch and PR draft with manual application steps. The local CLI checks the patch with Git against an isolated copy of the exact original file. The browser validates structure and replay only.
+- **Selected-file source repair:** local CLI proposes enabling TLS verification for one explicitly selected requests verify=False literal in supported Python source, validates the AST and Git patch against the preimage. This changes behavior and may require trusted CA configuration; run project tests.
+- **Broader npm inventory:** parse root package-lock.json or npm-shrinkwrap.json version 2/3, up to 2 MiB and 3,000 standard registry package occurrences, including transitive entries. Skip aliases, linked/local/custom registry sources and unsupported formats. Direct exact declarations take priority; duplicate package/version pairs are queried once.
+- **Batched OSV browsing:** select a page of up to 24 exact versions, with page and coverage information. Pages are separate scans, not aggregated clearance.
+
+```bash
+# Examine root lockfile (no network lookup)
+python repo_assistant.py . --lockfile-audit
+# Query another batch
+python repo_assistant.py --github OWNER/REPO --osv --osv-page 2
+# After selecting an actual OSV-listed candidate shown in a scan:
+python repo_assistant.py --github OWNER/REPO --osv --osv-verify npm PACKAGE VERSION --patch-output fix.patch
+# Local Python source repair at the exact line containing verify=False:
+python repair.py src/example.py --repository . --line 42 --output fix.patch
+```
+
+Review the patch before applying it. The CLI requires Git for patch checks. Patch generation only supports UTF-8 LF files ending in a newline and unambiguous exact declarations. npm lockfile updates are not synthesized: regenerate and review them using your normal package manager before committing. There is no installation, target-code execution, automatic Git write, model-generated patch or automatic PR submission. No-match OSV responses and successful syntax/patch checks do not imply compatibility or security. Tests of the target project remain the maintainer's responsibility. For a source fix, only the local CLI supports the targeted requests rule; the dashboard focuses on dependency patches.
+
+## Previous: v0.7.0
 
 - **Known-vulnerability lookup** using the [OSV API](https://google.github.io/osv.dev/post-v1-query/): explicitly opt in to querying up to 24 distinct exact direct npm/PyPI versions from root package.json and requirements.txt.
 - Security dashboard with checked/omitted version counts, advisory links, filters, reported fixed-version candidates and a candidate re-check. Export a standalone JSON report; no result is a declaration of repository safety.
@@ -19,7 +39,7 @@ python automation.py --repository . --output-dir ./audit-output --osv
 python repo_assistant.py --github OWNER/REPO --osv --osv-verify npm PACKAGE VERSION
 ```
 
-For the [workflow template](examples/maintenance-audit.yml), set osv: true only if you explicitly consent to external lookup. The --osv flag implicitly enables supported manifest inspection. OSV only covers submitted exact direct versions: ranges, environments, lockfile contents and transitive dependencies are not resolved. Responses exceeding the limit, timeouts, malformed records and pagination are marked unavailable or partial; no absence-based safety conclusion. A returned fixed event can refer to another release branch; select an appropriate version after reviewing the advisory and release notes, then re-check it. No installation or automatic code changes occur. Read [TESTING.md](TESTING.md) for live verification details.
+For the [workflow template](examples/maintenance-audit.yml), set osv: true only if you explicitly consent to external lookup. The --osv flag implicitly enables supported manifest inspection. In v0.7.0, OSV only covered submitted exact direct versions. v0.8.0 adds supported npm lockfile versions, without resolving ranges or other ecosystems. Responses exceeding the limit, timeouts, malformed records and pagination are marked unavailable or partial; no absence-based safety conclusion. A returned fixed event can refer to another release branch; select an appropriate version after reviewing the advisory and release notes, then re-check it. No installation or automatic code changes occur. Read [TESTING.md](TESTING.md) for live verification details.
 
 ## Previous: v0.6.0
 

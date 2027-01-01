@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — 2027-01-02
+
+- Add deterministic manifest patch preview, Git patch and manual PR draft after OSV candidate re-check.
+- Add local targeted Python TLS repair with AST and Git apply preimage check.
+- Add npm v2/v3 lockfile inventory and paginated OSV batches.
+- Add tests for ambiguity, stale candidates, safe patch paths and non-modification of the source.
+
 ## 0.7.0 — 2027-01-02
 
 - Add opt-in exact direct dependency OSV lookup, fixed candidate re-check and coverage reporting.

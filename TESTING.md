@@ -27,3 +27,15 @@ python tests/live_security.py
 ```
 
 Network access is required and results may differ over time. A failure or incomplete scan is not a negative security finding. The deterministic test suite does not depend on these services.
+
+## v0.8.0 live npm lockfile check (2027-01-02)
+
+Real GitHub root package-lock.json reads and OSV page 2 queries succeeded for the following mutable public default branches:
+
+| Repository | Distinct exact direct/lock versions eligible | Page 2 attempted | Completed |
+| --- | ---: | ---: | ---: |
+| npm/cli | 234 | 24 | 24 |
+| github/docs | 965 | 24 | 24 |
+| expressjs/expressjs.com | 920 | 24 | 24 |
+
+This covers selected batches only. Unsupported lock entries and other versions remain unverified. A live Express dependency check completed seven direct-version queries but did not yield a supported verified patch candidate; no patch was generated for that repository. Deterministic fixtures validate generation, replay, actual Git apply --check against original bytes, ambiguity rejection, source non-modification, and draft export. No third-party repository was changed.

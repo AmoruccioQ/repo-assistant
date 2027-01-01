@@ -16,10 +16,11 @@ from github_public import public_inventory, NoRedirect
 
 from source_review import local_file, public_file, review, MAX_FILES
 from review_ai import advise
+from lockfiles import attach_lock
 from security_audit import scan as scan_osv, markdown_osv, verify_candidate
 from intelligence import audit_dependencies, local_manifest, public_manifest, pull_review, markdown_insights
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 SKIP = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__", ".cache"}
 DOC_LINK = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\s]+)\)")
 MAX_DOC_BYTES = 256 * 1024
@@ -140,6 +141,7 @@ def markdown(result: dict) -> str:
     if "dependencies" in result or "pull_request" in result:
         lines += markdown_insights(result.get("dependencies"),result.get("pull_request"))
     if "security" in result:lines+=markdown_osv(result["security"])
+    if "repair" in result:lines.extend(["","## Proposed patch (not applied)","",result["repair"]["draft"]])
     if "ai_advice" in result:
         lines += ["## AI suggestions (unverified; review before acting)", "", result["ai_advice"], ""]
     return "\n".join(lines)
@@ -158,13 +160,17 @@ def main(argv=None):
     parser.add_argument("--allow-cloud-review", action="store_true", help="Explicitly allow selected public source to be sent to OpenAI; API charges may apply")
     parser.add_argument("--dependency-audit", action="store_true", help="Read root package.json and requirements.txt; inspect declared dependency hygiene")
     parser.add_argument("--osv", action="store_true", help="Opt in: send up to 24 exact direct package names and versions to OSV.dev; may include private package names")
+    parser.add_argument("--lockfile-audit", action="store_true", help="Inspect root npm lockfile v2/v3 (no installation)")
+    parser.add_argument("--osv-page",type=int,default=1,help="Batch of 24 distinct versions; default 1")
     parser.add_argument("--osv-verify", nargs=3, metavar=("ECOSYSTEM","NAME","VERSION"), help="With --osv, re-query a fixed candidate returned for the same package")
+    parser.add_argument("--patch-output", type=Path, help="With --osv-verify, write a reviewed manifest-only patch to a new file")
     parser.add_argument("--pull-request", type=int, metavar="NUMBER", help="Review changed-file metadata for a public GitHub pull request")
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args(argv)
     try:
+        if args.patch_output and not args.osv_verify:raise ValueError("--patch-output requires --osv-verify.")
         if args.osv_verify and not args.osv:raise ValueError("--osv-verify requires --osv.")
-        if args.osv:args.dependency_audit=True
+        if args.osv or args.lockfile_audit:args.dependency_audit=True
         if len(set(args.review_file))!=len(args.review_file) or len(args.review_file)>MAX_FILES:
             raise ValueError("Select up to three distinct files.")
         if args.openai_model and (not args.github or not args.review_file or not args.allow_cloud_review):
@@ -174,8 +180,20 @@ def main(argv=None):
         result = remote_result(inventory, VERSION) if inventory else audit(Path(args.repository),include_paths=args.dependency_audit)
         if args.dependency_audit:
             result["dependencies"]=audit_dependencies(inventory["paths"] if inventory else result["_paths"],lambda path:public_manifest(inventory,path) if inventory else local_manifest(args.repository,path),inventory["truncated"] if inventory else result["_truncated"])
-        if args.osv:result["security"]=scan_osv(result["dependencies"])
+        if args.osv or args.lockfile_audit:
+            attach_lock(result["dependencies"],inventory["paths"] if inventory else result["_paths"],lambda p:public_manifest(inventory,p) if inventory else local_manifest(args.repository,p))
+        if args.osv:result["security"]=scan_osv(result["dependencies"],page=args.osv_page)
         if args.osv_verify:result["security"]["candidate_verification"]=verify_candidate(result["security"],*args.osv_verify)
+        if args.patch_output:
+            from repair import dependency_edit,draft_text
+            from intelligence import LOCKS
+            path="package.json" if args.osv_verify[0]=="npm" else "requirements.txt"
+            paths=inventory["paths"] if inventory else result["_paths"]
+            text=public_manifest(inventory,path) if inventory else local_manifest(args.repository,path)
+            plan=dependency_edit(path,text,result["security"],bool(set(paths).intersection(LOCKS)) if path=="package.json" else False)
+            with args.patch_output.open("x",encoding="utf-8",newline="\n") as fh:fh.write(plan["patch"])
+            result["repair"]={k:v for k,v in plan.items() if k!="patch"}
+            result["repair"]["draft"]=draft_text(plan)
         result.pop("_paths",None);result.pop("_truncated",None)
         if args.pull_request is not None:
             result["pull_request"]=pull_review(inventory["name"],args.pull_request)

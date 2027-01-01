@@ -88,27 +88,29 @@ def audit_dependencies(paths,read,incomplete=False):
         if path=="package.json" and entries and not incomplete and not paths.intersection(LOCKS):findings.append(finding("DEP-003"))
     return {"manifests":results,"complete":complete,"findings":ordered(findings)}
 
-def decode_manifest(raw):
-    if len(raw)>MAX_BYTES or b"\0" in raw:raise ValueError("Unsupported manifest size or encoding.")
+def decode_manifest(raw,limit=MAX_BYTES):
+    if len(raw)>limit or b"\0" in raw:raise ValueError("Unsupported manifest size or encoding.")
     return raw.decode("utf-8")
 
 def local_manifest(root,path):
-    if path not in MANIFESTS:raise ValueError("Unsupported manifest.")
+    if path not in (*MANIFESTS,"package-lock.json","npm-shrinkwrap.json"):raise ValueError("Unsupported manifest.")
+    limit=2*1024*1024 if path in LOCKS else MAX_BYTES
     candidate=Path(root).resolve()/path
     if candidate.is_symlink() or not candidate.is_file():raise ValueError("Manifest not a regular file.")
-    with candidate.open("rb") as f:return decode_manifest(f.read(MAX_BYTES+1))
+    with candidate.open("rb") as f:return decode_manifest(f.read(limit+1),limit)
 
 def public_manifest(inventory,path,fetch=request_json):
-    if path not in MANIFESTS:raise ValueError("Unsupported manifest.")
+    if path not in (*MANIFESTS,"package-lock.json","npm-shrinkwrap.json"):raise ValueError("Unsupported manifest.")
+    limit=2*1024*1024 if path in LOCKS else MAX_BYTES
     entry=inventory.get("blobs",{}).get(path,{})
     sha=entry.get("sha");size=entry.get("size")
-    if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{40}",sha) or type(size)!=int or not 0<=size<=MAX_BYTES:raise ValueError("Manifest unavailable.")
+    if not isinstance(sha,str) or not re.fullmatch(r"[a-f0-9]{40}",sha) or type(size)!=int or not 0<=size<=limit:raise ValueError("Manifest unavailable.")
     data=fetch("/repos/"+repository_name(inventory["name"])+"/git/blobs/"+sha)
     content=data.get("content")
-    if data.get("encoding")!="base64" or not isinstance(content,str) or len(content)>MAX_BYTES*2:raise ValueError("Invalid blob encoding.")
+    if data.get("encoding")!="base64" or not isinstance(content,str) or len(content)>limit*2:raise ValueError("Invalid blob encoding.")
     raw=base64.b64decode("".join(content.split()),validate=True)
     if len(raw)!=size:raise ValueError("Manifest size mismatch.")
-    return decode_manifest(raw)
+    return decode_manifest(raw,limit)
 
 def classify_changes(paths,complete=True):
     counts={"workflow":0,"dependency":0,"test":0,"source":0,"removed":0}
@@ -151,6 +153,8 @@ def markdown_insights(deps=None,changes=None):
         if not deps["manifests"]:lines.append("No supported root manifests found in the visible inventory.")
         for m in deps["manifests"]:
             lines.append(f"- {m['path']}: {m['status']} — {len(m['entries'])} supported declarations")
+        if "lockfile" in deps:
+            lock=deps["lockfile"];lines.append(f"- npm lockfile: {lock['status']} — {len(lock['entries'])} supported installed-version records")
         if not deps["complete"]:lines.append("Coverage incomplete; unsupported or unavailable declarations may remain.")
         for f in deps["findings"]:
             lines.append(f"- [{f['priority']}] {f['code']}: {f['title']}"+(f" ({f['package']})" if "package" in f else "")+" — "+f["detail"])

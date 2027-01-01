@@ -22,7 +22,7 @@ def main():
 
             def api(route):
                 url=route.request.url
-                manifest=b'{"dependencies":{"demo":"^1.0.0","pinned":"1.0.0"}}'
+                manifest=b'{"dependencies":{"demo":"^1.0.0","pinned":"1.0.0"}}\n'
                 if "/pulls/42/files?" in url:
                     data=[{"filename":".github/workflows/demo.yml","status":"modified"},{"filename":"src/a.py","status":"modified"}]
                 elif "/pulls/42" in url:
@@ -74,6 +74,14 @@ def main():
             expect(page.locator("#security-result")).to_contain_text("1.2.3")
             page.locator("#verify-candidate").click()
             expect(page.locator("#candidate-status")).to_contain_text("No returned matches")
+            page.locator("#prepare-patch").click()
+            expect(page.locator("#patch-preview")).to_contain_text('"pinned":"1.2.3"')
+            with page.expect_download() as patch_download:
+                page.locator("#download-patch").click()
+            assert patch_download.value.suggested_filename=="repo-assistant-fix.patch"
+            with page.expect_download() as pr_download:
+                page.locator("#download-pr-draft").click()
+            assert pr_download.value.suggested_filename=="repo-assistant-pr.md"
             with page.expect_download() as security_download:
                 page.locator("#download-security").click()
             assert security_download.value.suggested_filename=="repo-assistant-security.json"

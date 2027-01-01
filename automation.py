@@ -10,7 +10,7 @@ from pathlib import Path
 from intelligence import audit_dependencies, decode_manifest, classify_changes, MAX_BYTES
 from maintenance import inventory_checks, readiness, improvement_plan
 
-VERSION="0.7.0"
+VERSION="0.8.0"
 MAX_FILES=20000
 MAX_TREE_BYTES=16*1024*1024
 SHA=re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
@@ -97,7 +97,8 @@ def report(root,head="HEAD",base=None,deep=False,osv=False):
         def read_manifest(path):
             oid=after["files"][path][1]
             if not SHA.fullmatch(oid):raise ValueError("Invalid blob SHA.")
-            return decode_manifest(git(root,"cat-file","blob",oid,limit=MAX_BYTES))
+            limit=2*1024*1024 if path in ("package-lock.json","npm-shrinkwrap.json") else MAX_BYTES
+            return decode_manifest(git(root,"cat-file","blob",oid,limit=limit),limit)
         result["dependencies"]=audit_dependencies(after["files"],read_manifest,after["truncated"])
         if before:
             a,b=before["files"],after["files"]
@@ -105,6 +106,8 @@ def report(root,head="HEAD",base=None,deep=False,osv=False):
             result["change_review"]=classify_changes(paths,not before["truncated"] and not after["truncated"])
     if osv:
         from security_audit import scan
+        from lockfiles import attach_lock
+        attach_lock(result["dependencies"],after["files"],read_manifest)
         result["security"]=scan(result["dependencies"])
     return result
 

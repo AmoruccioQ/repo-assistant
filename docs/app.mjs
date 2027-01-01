@@ -1,3 +1,4 @@
+import {preparePatch,pullDraft} from "./repair.mjs";
 import {inspectSecurity,fixedOptions,verifyCandidate} from "./security.mjs";
 import {inspectDependencies,inspectPull} from "./intelligence.mjs";
 import {inspectChanges} from "./changes.mjs";
@@ -123,6 +124,15 @@ async function runIntel(kind,request){
 function renderSecurity(){
   const box=$("security-result");box.replaceChildren();
   $("download-security").disabled=!security?.result;
+  $("prepare-patch").disabled=!(security?.candidate?.result?.status==="checked"&&!security.candidate.result.advisories.length)||!!security?.repair?.loading;
+  const repair=security?.repair;
+  $("repair-panel").hidden=!repair;
+  $("repair-status").textContent=repair?.loading?T("securityLoading"):repair?.error?T("patchError")+" "+repair.error:repair?.result?T("patchReady"):"";
+  $("patch-preview").textContent=repair?.result?.patch||"";
+  $("patch-preview").hidden=!repair?.result;
+  $("download-patch").disabled=!repair?.result;
+  $("download-pr-draft").disabled=!repair?.result;
+  $("lock-warning").hidden=!repair?.result?.lock_refresh_required;
   const candidatePanel=$("candidate-panel"),select=$("candidate-version"),previous=select.value;
   candidatePanel.hidden=true;
   const choices=security?.result?fixedOptions(security.result):[];
@@ -131,7 +141,7 @@ function renderSecurity(){
     for(const c of choices){const o=element("option",c.ecosystem+" "+c.name+" "+c.version);o.value=JSON.stringify(c);select.append(o);}
     if(choices.some(c=>JSON.stringify(c)===previous))select.value=previous;
     const candidate=security.candidate;
-    $("verify-candidate").disabled=!!candidate?.loading;
+    $("verify-candidate").disabled=!!candidate?.loading||!!security?.repair?.loading;
     $("candidate-status").textContent=candidate?.loading?T("securityLoading"):candidate?.result?candidate.result.name+" "+candidate.result.version+" · "+(candidate.result.advisories.length?T("securityAdvisories")+": "+candidate.result.advisories.length+(candidate.result.status==="checked"?"":" · "+T("security_"+candidate.result.status)):T("security_"+candidate.result.status)):"";
   }
   if(!security)return;
@@ -142,6 +152,7 @@ function renderSecurity(){
   for(const [n,label] of [[r.checked+"/"+r.total_exact,"securityChecked"],[matched,"securityAffected"],[r.skipped_declarations+r.omitted_exact,"securitySkipped"]]){
     const stat=element("div");stat.append(element("span",String(n),"count"),element("span",T(label)));stats.append(stat);
   }box.append(stats);
+  box.append(element("p",T("osvPage")+": "+r.page+" · "+T("lockStatus")+": "+T("lock_"+r.lockfile_status),"muted"));
   if(!r.complete)box.append(element("p",T("securityIncomplete"),"muted"));
   if(!r.packages.length){box.append(element("p",T("securityEmpty"),"muted"));return;}
   const filter=$("security-filter").value,list=element("ul",undefined,"security-list");
@@ -157,7 +168,7 @@ function renderSecurity(){
   if(!list.children.length)box.append(element("p",T("securityNoResults"),"muted"));else box.append(list);
 }
 function show(result,isSample=false){
-  current=result;sample=isSample;revision++;security=null;$("security-panel").hidden=sample||current.historical;$("scan-security").disabled=false;$("security-filter").value="all";renderSecurity();intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
+  current=result;sample=isSample;revision++;security=null;$("security-panel").hidden=sample||current.historical;$("scan-security").disabled=false;$("security-filter").value="all";$("osv-page").value="1";renderSecurity();intel={dep:null,pr:null};$("intelligence-panel").hidden=sample||current.historical;$("review-deps").disabled=false;$("review-pr").disabled=false;$("pr-number").value="";renderIntel();sourceKey="";sourceExtra="";changes=null;changesKey="";changesExtra="";$("changes-panel").hidden=sample||current.historical;$("check-changes").disabled=false;renderChanges();
   $("source-panel").hidden=sample||current.historical||!result.candidates?.length;
   $("source-file").replaceChildren();$("source-status").textContent="";
   for(const entry of result.candidates||[]){const option=element("option",entry.path);option.value=entry.path;$("source-file").append(option);}
@@ -233,16 +244,16 @@ $("review-pr").addEventListener("click",()=>runIntel("pr",r=>inspectPull(r,Numbe
 $("scan-security").addEventListener("click",async()=>{
   if(!current||busy||sample||current.historical)return;
   const epoch=revision,selected=current;$("scan-security").disabled=true;security={loading:true};renderSecurity();
-  try{const r=await inspectSecurity(selected);if(epoch!==revision)return;security={result:r};}
+  try{const r=await inspectSecurity(selected,fetch,Number($("osv-page").value));if(epoch!==revision)return;security={result:r};}
   catch{if(epoch!==revision)return;security={error:true};}
   finally{if(epoch===revision){$("scan-security").disabled=false;renderSecurity();}}
 });
 $("security-filter").addEventListener("change",renderSecurity);
 $("verify-candidate").addEventListener("click",async()=>{
-  if(!security?.result||security.candidate?.loading||busy)return;
+  if(!security?.result||security.candidate?.loading||security.repair?.loading||busy)return;
   const selected=security,epoch=revision;let choice;
   try{choice=JSON.parse($("candidate-version").value);}catch{return;}
-  selected.candidate={loading:true};renderSecurity();
+  selected.candidate={loading:true};delete selected.repair;delete selected.result.candidate_verification;renderSecurity();
   try{const result=await verifyCandidate(selected.result,choice);if(epoch!==revision||security!==selected)return;selected.candidate={result};selected.result.candidate_verification=result;}
   catch{if(epoch!==revision||security!==selected)return;selected.candidate={result:{...choice,status:"unavailable",advisories:[]}};}
   finally{if(epoch===revision&&security===selected)renderSecurity();}
@@ -251,4 +262,16 @@ $("download-security").addEventListener("click",()=>{
   if(!security?.result)return;
   const blob=new Blob([JSON.stringify({repository:current.name,...security.result},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=element("a");a.href=url;a.download="repo-assistant-security.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
+$("prepare-patch").addEventListener("click",async()=>{
+  if(!security?.result||security.repair?.loading||busy)return;
+  const selected=security,epoch=revision;selected.repair={loading:true};renderSecurity();
+  try{const result=await preparePatch(current,selected.result);if(epoch!==revision||security!==selected)return;selected.repair={result,draft:pullDraft(result,selected.result)};}
+  catch(error){if(epoch!==revision||security!==selected)return;selected.repair={error:error instanceof Error?error.message:"Unsupported edit."};}
+  finally{if(epoch===revision&&security===selected)renderSecurity();}
+});
+function downloadText(text,filename,type){
+  const url=URL.createObjectURL(new Blob([text],{type})),a=element("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$("download-patch").addEventListener("click",()=>{if(security?.repair?.result)downloadText(security.repair.result.patch,"repo-assistant-fix.patch","text/plain;charset=utf-8");});
+$("download-pr-draft").addEventListener("click",()=>{if(security?.repair?.draft)downloadText(security.repair.draft,"repo-assistant-pr.md","text/markdown;charset=utf-8");});
 applyTheme();applyLanguage();$("example").click();

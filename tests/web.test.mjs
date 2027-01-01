@@ -116,3 +116,30 @@ test("source review prioritizes security hints over maintenance markers",()=>{
   assert.ok(result.findings.some(f=>f.code==="SEC-001"));
   assert.ok(result.findings.some(f=>f.code==="SEC-008"));
 });
+
+test("npm lockfile v2/v3 includes transitive registry packages and skips local links",async()=>{
+  const {parseLock}=await import("../docs/lockfiles.mjs");
+  const {candidates}=await import("../docs/security.mjs");
+  const entry={version:"1.0.0",resolved:"https://registry.npmjs.org/demo/-/demo.tgz"};
+  const lock=parseLock(JSON.stringify({lockfileVersion:3,packages:{"":{},"node_modules/demo":entry,"node_modules/demo/node_modules/child":{...entry,version:"2.0.0"},"node_modules/local":{...entry,resolved:"file:../local"}}}));
+  assert.deepEqual(lock.entries.map(e=>e.name),["demo","child"]);assert.equal(lock.unsupported,1);
+  const result=candidates({manifests:[{entries:[{name:"demo",ecosystem:"npm",kind:"exact",version:"1.0.0",scope:"dependencies"}]}],lockfile:lock});
+  assert.equal(result.total,2);assert.equal(result.selected[0].name,"demo");
+  assert.throws(()=>parseLock('{"lockfileVersion":1}'));
+});
+test("manifest patch and draft require exact current declaration and verified candidate",async()=>{
+  const {dependencyPatch,pullDraft}=await import("../docs/repair.mjs");
+  const report={candidate_verification:{ecosystem:"npm",name:"demo",version:"2.0.0",status:"checked",advisories:[]},packages:[{ecosystem:"npm",name:"demo",version:"1.0.0",status:"checked",advisories:[{fixed_candidates:["2.0.0"]}]}]};
+  const plan=dependencyPatch("package.json",'{"dependencies":{"demo":"1.0.0"}}\n',report,true);
+  assert.match(plan.patch,/\+"?\{/);assert.ok(plan.patch.includes('"demo":"2.0.0"'));
+  assert.equal(plan.project_tests_run,false);assert.ok(pullDraft(plan,report).includes("Regenerate the lockfile"));
+  assert.throws(()=>dependencyPatch("package.json",'{"dependencies":{"demo":"3.0.0"}}\n',report));
+  assert.throws(()=>dependencyPatch("package.json",'{"dependencies":{"demo":"1.0.0","demo":"1.0.0"}}\n',report));
+  report.candidate_verification.advisories=[{}];assert.throws(()=>dependencyPatch("package.json",'{"dependencies":{"demo":"1.0.0"}}\n',report));
+});
+test("patch preview rejects unsupported paths and line endings",async()=>{
+  const {singleLinePatch}=await import("../docs/repair.mjs");
+  assert.throws(()=>singleLinePatch("../x.py","a\n","b\n"));
+  assert.throws(()=>singleLinePatch("x.py","a\r\n","b\r\n"));
+  assert.throws(()=>singleLinePatch("x.py","a\nb\n","c\nd\n"));
+});

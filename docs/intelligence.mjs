@@ -33,19 +33,25 @@ export function parseManifest(path,text){
   }else throw Error("Unsupported manifest.");
   return {entries,unsupported};
 }
+export async function readManifest(result,path,fetcher=fetch){
+  if(!["package.json","requirements.txt","package-lock.json","npm-shrinkwrap.json"].includes(path))throw Error("Unsupported manifest.");
+  const repo=normalizeRepo(result.name),limit=locks.includes(path)?2*1024*1024:max;
+      const e=result.manifests?.find(x=>x.path===path);
+      if(!e||!/^[a-f0-9]{40}$/.test(e.sha)||!Number.isInteger(e.size)||e.size<0||e.size>limit)throw Error("Manifest unavailable.");
+      const data=await json("/repos/"+repo+"/git/blobs/"+e.sha,fetcher);
+      if(data.encoding!=="base64"||typeof data.content!=="string"||data.content.length>limit*2)throw Error("Invalid blob.");
+      const binary=atob(data.content.replace(/\s/g,""));
+      if(binary.length!==e.size||binary.length>limit||binary.includes("\0"))throw Error("Invalid size.");
+      const text=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));
+  return text;
+}
 export async function inspectDependencies(result,fetcher=fetch){
   const repo=normalizeRepo(result.name),paths=new Set(result.manifestPaths||[]),findings=[],reports=[];
   let complete=!result.truncated;
   for(const path of manifests){
     if(!paths.has(path))continue;
     try{
-      const e=result.manifests?.find(x=>x.path===path);
-      if(!e||!/^[a-f0-9]{40}$/.test(e.sha)||!Number.isInteger(e.size)||e.size<0||e.size>max)throw Error("Manifest unavailable.");
-      const data=await json("/repos/"+repo+"/git/blobs/"+e.sha,fetcher);
-      if(data.encoding!=="base64"||typeof data.content!=="string"||data.content.length>max*2)throw Error("Invalid blob.");
-      const binary=atob(data.content.replace(/\s/g,""));
-      if(binary.length!==e.size||binary.length>max||binary.includes("\0"))throw Error("Invalid size.");
-      const text=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));
+      const text=await readManifest(result,path,fetcher);
       const {entries,unsupported}=parseManifest(path,text);
       reports.push({path,status:"reviewed",entries,unsupported});
       for(const e of entries)if(e.kind!=="exact")findings.push(finding(e.kind==="direct"?"DEP-002":"DEP-001",e.name));
