@@ -60,6 +60,9 @@ def main():
             page.route("**/api/advice",advice)
             page.goto(f"http://127.0.0.1:{server.server_port}")
             expect(page.locator('#score')).to_have_text('65')
+            expect(page.locator('#usage-summary')).to_have_text('Off')
+            page.locator('#usage-enable').click()
+            expect(page.locator('#usage-summary')).to_contain_text('Audits returned: 0')
             page.locator("#filter").select_option("fail")
             assert page.locator("#checks li").count() == 3
             with page.expect_download() as download:
@@ -69,6 +72,14 @@ def main():
             page.locator("#submit").click()
             expect(page.locator('#score')).to_have_text('20', timeout=15000)
             assert page.locator("#result-title").inner_text() == "AmoruccioQ/repo-assistant"
+            expect(page.locator("#usage-summary")).to_contain_text("Audits returned: 1")
+            with page.expect_download() as usage_download:
+                page.locator("#usage-export").click()
+            usage_payload=json.loads(usage_download.value.path().read_text())
+            assert usage_payload["counts"]["auditsReturned"]==1 and usage_payload["counts"]["reportDownloads"]==0
+            assert "AmoruccioQ" not in json.dumps(usage_payload)
+            page.locator("#usage-reset").click()
+            expect(page.locator("#usage-summary")).to_have_text("Off")
             page.locator("#review-file").click()
             expect(page.locator("#source-findings")).to_contain_text("Maintenance marker")
             draft=page.locator("#source-findings a").get_attribute("href")
