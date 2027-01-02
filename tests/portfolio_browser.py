@@ -33,6 +33,11 @@ try:
         page.get_by_role("button", name="Add repository").click()
         page.locator("#run").click()
         page.get_by_text("40/100").wait_for()
+        page.screenshot(path="portfolio-desktop.png", full_page=True)
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.screenshot(path="portfolio-mobile.png", full_page=True)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 900})
         state["license"] = False
         page.get_by_role("button", name="Check", exact=True).click()
         page.get_by_text("Change: -20 · 1 regressions · 0 improvements").wait_for()
