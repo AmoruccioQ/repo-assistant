@@ -17,7 +17,7 @@ A small, read-only maintenance assistant for public software repositories. Ident
 
 ### Why this exists
 
-Small open-source projects often need a lightweight way to spot missing maintenance practices, organize review work, and keep changes human-supervised. Repo Assistant combines these checks into one reproducible workflow. Optional model advice is available from a loopback-only server; the public dashboard performs deterministic checks. This is a newly released project, and independent usage and feedback are still being gathered.
+Small open-source projects often need a lightweight way to spot missing maintenance practices, organize review work, and keep changes human-supervised. Repo Assistant combines these checks into one reproducible workflow. Optional model advice is available from a loopback-only server; the public dashboard performs deterministic checks. This is a newly released project, and independent usage and feedback are still being gathered. Optional local usage counters are disabled by default. When enabled, they count page loads, returned live audits (including partial results), workflow plans and non-sample inventory report export actions in that browser. No telemetry is sent, no IDs or repository names are stored in these counters, and the user can clear them or voluntarily share the downloaded totals. These self-reported counts are not unique visitor statistics.
 
 **Evidence:** [ten live public workflow runs and automated tests](TESTING.md), [screenshots from a live run](DEMO.md), and [GitHub Actions](https://github.com/AmoruccioQ/repo-assistant/actions). These are test results, not evidence of adoption.
 
