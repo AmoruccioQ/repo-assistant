@@ -1,3 +1,4 @@
+import {usage} from "./usage.mjs";
 import {runWorkflow} from "./workflow.mjs";
 import {preparePatch,pullDraft} from "./repair.mjs";
 import {inspectSecurity,fixedOptions,verifyCandidate} from "./security.mjs";
@@ -16,6 +17,23 @@ let theme=pref("repo-assistant-theme","system");
 if(!["system","light","dark"].includes(theme))theme="system";
 let history=readHistory(storage),current=null,busy=false,revision=0,sample=false,statusKey="",statusExtra="",sourceKey="",sourceExtra="",storageFailed=false,changes=null,changesKey="",changesExtra="",intel={dep:null,pr:null},security=null,workflow=null;
 const T=key=>t(lang,key);
+const counters=usage({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v),removeItem:k=>localStorage.removeItem(k)});
+let usageError=false;
+function renderUsage(){
+  const ru=lang==="ru", c=counters.read();
+  $("usage-title").textContent=ru?"Добровольная локальная статистика":"Optional local usage counters";
+  $("usage-info").textContent=ru?"По умолчанию выключено. Счётчики только в этом браузере; идентификаторы, названия репозиториев и данные не отправляются. Сводку можно скачать и передать добровольно.":"Off by default. Counts actions in this browser only; no identifiers, repository names or data are transmitted. Download and share totals only if you wish.";
+  $("usage-enable").textContent=ru?"Включить":"Enable counters";
+  $("usage-export").textContent=ru?"Скачать сводку":"Download totals";
+  $("usage-reset").textContent=ru?"Выключить и очистить":"Turn off and clear";
+  $("usage-enable").disabled=!!c;$("usage-export").disabled=$("usage-reset").disabled=!c;
+  $("usage-summary").textContent=usageError?(ru?"Ошибка локального хранилища.":"Local storage unavailable."):c?(ru?`Загрузки страницы: ${c.pageLoads} · Аудиты: ${c.auditsReturned} · Планы: ${c.workflowsReturned} · Экспорт отчётов: ${c.reportDownloads}`:`Page loads: ${c.pageLoads} · Audits returned: ${c.auditsReturned} · Plans returned: ${c.workflowsReturned} · Report exports: ${c.reportDownloads}`):(ru?"Выключено":"Off");
+}
+function recordUsage(name){if(counters.read()&&!counters.count(name))usageError=true;renderUsage();}
+$("usage-enable").addEventListener("click",()=>{usageError=!counters.enable();renderUsage();});
+$("usage-reset").addEventListener("click",()=>{usageError=!counters.reset();renderUsage();});
+$("usage-export").addEventListener("click",()=>{const c=counters.read();if(c)downloadText(JSON.stringify({schema:1,scope:"browser-local self-reported counts",counts:c},null,2),"repo-assistant-usage.json","application/json");});
+
 let modelConfig=null,modelBusy=false;
 const localGateway=location.protocol==="http:"&&location.hostname==="127.0.0.1";
 if(localGateway){$("ai-local").hidden=false;}
@@ -39,7 +57,7 @@ function applyLanguage(){
   $("language").setAttribute("aria-label",T("language"));
   $("status").textContent=statusKey?T(statusKey)+(statusExtra?" "+statusExtra:""):"";
   if(current){renderResult();renderSource();renderChanges();renderIntel();renderSecurity();renderWorkflow();}
-  renderHistory();
+  renderHistory();renderUsage();
 }
 function draftLink(result,item,path=null,line=null){
   const link=element("a",T("draft"),"issue-link");
@@ -249,7 +267,7 @@ $("theme").addEventListener("change",()=>{theme=$("theme").value;setPref("repo-a
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(theme==="system")applyTheme();});
 $("audit-form").addEventListener("submit",async e=>{
   e.preventDefault();if(busy)return;busy=true;revision++;$("submit").disabled=true;$("example").disabled=true;$("results").hidden=true;renderHistory();status("fetching");
-  try{const result=await inspect($("repo").value);const s=snapshot(result);result.at=s.at;history=[s,...history].slice(0,HISTORY_LIMIT);persist();show(result);status("complete");}
+  try{const result=await inspect($("repo").value);const s=snapshot(result);result.at=s.at;history=[s,...history].slice(0,HISTORY_LIMIT);persist();show(result);status("complete");recordUsage("auditsReturned");}
   catch(error){status("error",error instanceof Error?error.message:"",true);}
   finally{busy=false;$("submit").disabled=false;$("example").disabled=false;renderHistory();}
 });
@@ -257,7 +275,7 @@ $("example").addEventListener("click",()=>{if(busy)return;status("sampleStatus")
 $("filter").addEventListener("change",renderChecks);
 $("compare-a").addEventListener("change",renderComparison);$("compare-b").addEventListener("change",renderComparison);
 $("clear-history").addEventListener("click",()=>{history=[];persist();});
-function download(format){if(!current)return;const blob=new Blob([exportReport(current,lang,format)],{type:format==="html"?"text/html;charset=utf-8":"text/markdown;charset=utf-8"});const url=URL.createObjectURL(blob),link=element("a");link.href=url;link.download="repo-assistant-report."+(format==="html"?"html":"md");document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function download(format){if(!current)return;const blob=new Blob([exportReport(current,lang,format)],{type:format==="html"?"text/html;charset=utf-8":"text/markdown;charset=utf-8"});const url=URL.createObjectURL(blob),link=element("a");link.href=url;link.download="repo-assistant-report."+(format==="html"?"html":"md");document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);if(!sample)recordUsage("reportDownloads");}
 $("download").addEventListener("click",()=>download("markdown"));$("download-html").addEventListener("click",()=>download("html"));
 $("review-file").addEventListener("click",async()=>{
   if(!current||busy)return;
@@ -318,7 +336,7 @@ $("run-workflow").addEventListener("click",async()=>{
     if($("workflow-source").checked&&!options.source)throw Error("No file selected.");
     const r=await runWorkflow(selected,options,fetch,stages=>{if(epoch===revision&&workflow===state){state.stages=stages;renderWorkflow();}});
     if(epoch!==revision||workflow!==state)return;
-    workflow={plan:r.plan};
+    workflow={plan:r.plan};recordUsage("workflowsReturned");
     if(r.outputs.dep)intel.dep={result:r.outputs.dep};
     if(r.outputs.pr)intel.pr={result:r.outputs.pr};
     if(r.outputs.source)selected.sourceReview=r.outputs.source;
@@ -350,4 +368,4 @@ $("ai-run").addEventListener("click",async()=>{
   }catch{if(workflow===selected){selected.plan.stages.model="unavailable";selected.aiStatus="aiUnavailable";}}
   finally{modelBusy=false;renderWorkflow();}
 });
-applyTheme();applyLanguage();$("example").click();
+applyTheme();applyLanguage();recordUsage("pageLoads");$("example").click();
