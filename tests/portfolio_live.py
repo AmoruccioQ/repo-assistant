@@ -1,10 +1,11 @@
 """One authorized live inventory check; no API token or writes."""
 import os
+import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 docs = Path(__file__).resolve().parents[1] / "docs"
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(docs)))
@@ -18,7 +19,7 @@ try:
         page.locator("#repo").fill("AmoruccioQ/repo-assistant")
         page.get_by_role("button", name="Add repository").click()
         page.locator("#run").click()
-        page.wait_for_function("document.querySelector('.status')?.textContent !== 'not-run'", timeout=50000)
+        expect(page.locator(".status")).to_have_text(re.compile(r"^(complete|partial|unavailable)$"), timeout=50000)
         status = page.locator(".status").inner_text()
         score = page.locator(".score").inner_text()
         print(f"Live own-repo inventory: status={status}, score={score}")
