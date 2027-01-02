@@ -16,12 +16,13 @@ try:
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
-        state = {"truncated": False, "license": True, "rate": False}
+        state = {"truncated": False, "license": True, "rate": False, "requests": 0}
         def mock(route):
+            state["requests"] += 1
             url = route.request.url
             headers = {"Access-Control-Allow-Origin": "*"}
             if state["rate"]:
-                route.fulfill(status=429, headers=headers, json={})
+                route.fulfill(status=429, headers={**headers,"Retry-After":"120","Access-Control-Expose-Headers":"Retry-After"}, json={})
             elif "/git/trees/" in url:
                 paths = ["README.md"] + (["LICENSE"] if state["license"] else [])
                 route.fulfill(headers=headers, json={"truncated": state["truncated"], "tree":[{"path":x,"type":"blob"} for x in paths]})
@@ -53,14 +54,25 @@ try:
         state["rate"] = True
         page.locator("#run").click()
         page.get_by_text("Check unavailable: rate-limit").wait_for()
+        page.locator("#cooldown").wait_for(state="visible")
+        assert page.locator("#run").is_disabled()
+        count = state["requests"]
+        page.reload()
+        page.locator("#cooldown").wait_for(state="visible")
+        assert page.locator("#run").is_disabled()
+        assert page.get_by_role("button", name="Check", exact=True).is_disabled()
+        assert state["requests"] == count
         page.set_viewport_size({"width": 390, "height":844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.once("dialog", lambda dialog: dialog.accept())
         page.locator("#clear").click()
         assert page.locator("#tracked").inner_text()=="0"
+        assert page.locator("#cooldown").is_visible()
+        assert state["requests"] == count
         assert not errors, errors
         browser.close()
         print("Portfolio browser smoke passed: mocked audit, regression, persistence, partial, rate limit, CSV, mobile and clear.")
 finally:
     server.shutdown()
     server.server_close()
+

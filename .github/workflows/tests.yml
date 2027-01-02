@@ -28,10 +28,6 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python tests/browser_smoke.py
       - run: python tests/portfolio_browser.py
-      - name: Live portfolio check (non-gating, own public repo)
-        if: github.ref == 'refs/heads/portfolio-monitor-preview-20270102'
-        continue-on-error: true
-        run: python tests/portfolio_live.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -41,5 +37,4 @@ jobs:
             desktop-preview.png
             portfolio-desktop.png
             portfolio-mobile.png
-            portfolio-live.png
           if-no-files-found: ignore
